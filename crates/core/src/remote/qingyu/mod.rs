@@ -17,6 +17,8 @@ pub mod s3;
 #[cfg(not(target_family = "wasm"))]
 pub mod share;
 #[cfg(not(target_family = "wasm"))]
+pub mod share_import;
+#[cfg(not(target_family = "wasm"))]
 pub mod sync;
 
 #[cfg(not(target_family = "wasm"))]

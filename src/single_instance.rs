@@ -148,7 +148,7 @@ fn serve() {
 mod tests {
     #[test]
     fn handoff_round_trips() {
-        let args: Vec<String> = [r"C:\Users\韩梅梅\笔记\会议 记录.md", "/home/u/Notes/naïve 📝.md", "quietmd://open?path=a%20b"].map(String::from).into();
+        let args: Vec<String> = [r"C:\Users\韩梅梅\笔记\会议 记录.md", "/home/u/Notes/naïve 📝.md", "qingyumd://open?path=a%20b"].map(String::from).into();
         assert_eq!(super::decode(&super::encode(&args)), args);
         assert!(super::decode(&super::encode(&[])).is_empty());
         // a broken path is dropped, the rest kept

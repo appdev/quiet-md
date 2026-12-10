@@ -288,7 +288,7 @@ project or holds a great many files fails with `confirm` (the app asks first):
 ask the user, then pass `--force`. A disk's top, the home folder or a system
 folder is refused (`too_broad`).
 
-`qingyu open` hands the app a `quietmd://` link, which only navigates: use it
+`qingyu open` hands the app a `qingyumd://` link, which only navigates: use it
 to show the user what you wrote (`qingyu open 周报#风险` after an insert there).
 It changes nothing in the library. `--dry-run` prints the link without
 opening it.

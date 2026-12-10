@@ -42,7 +42,7 @@ class QuietActivity : GpuiActivity() {
             return
         }
         val uri = scan.contents?.let(Uri::parse) ?: return
-        if (uri.scheme != "quietmd" || uri.authority != "open" || uri.getQueryParameter("view") != "qingyu-link") {
+        if ((uri.scheme != "qingyumd" && uri.scheme != "quietmd") || uri.authority != "open" || uri.getQueryParameter("view") != "qingyu-link") {
             android.widget.Toast.makeText(this, R.string.invalid_qingyu_qr, android.widget.Toast.LENGTH_SHORT).show()
             return
         }

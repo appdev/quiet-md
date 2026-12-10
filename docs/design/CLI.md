@@ -103,28 +103,18 @@
 - 已知限制：CLI 和应用在同一个 2 秒窗口里各自改列表，后写的一方会覆盖先写的一方（应用没有合并文件里的改动）。
 
 **`qingyu open`**
-- `qingyu open DOC[#REF]`：CLI 先在磁盘上解析文档和块（REF 和 `read` 的一样：`#3~k7f2`、`#2.1`、标题文字），把块换成带指纹的位置 ref，拼成 `quietmd://open?top=<key>&doc=<id>&block=%233~k7f2`，交给系统打开（macOS `open`，Windows `rundll32 url.dll,FileProtocolHandler`（`start` 是 cmd 内建命令，链接里的 `&` 会被当成命令分隔符），Linux `xdg-open`）；应用没开就会被启动。`--dry-run` 只打印链接。
-- `qingyu open --folder FOLDER`：`quietmd://open?top=<key>&folder=<id>`，打开文件夹页；只给顶层文件夹时打开它自己的页（`qingyu open 工作` 不是文档时也按文件夹处理）。`qingyu open --trash`：`quietmd://open?view=trash`。`qingyu new … --open` 写完后打开新文档。
+- `qingyu open DOC[#REF]`：CLI 先在磁盘上解析文档和块（REF 和 `read` 的一样：`#3~k7f2`、`#2.1`、标题文字），把块换成带指纹的位置 ref，拼成 `qingyumd://open?top=<key>&doc=<id>&block=%233~k7f2`，交给系统打开（macOS `open`，Windows `rundll32 url.dll,FileProtocolHandler`（`start` 是 cmd 内建命令，链接里的 `&` 会被当成命令分隔符），Linux `xdg-open`）；应用没开就会被启动。`--dry-run` 只打印链接。
+- `qingyu open --folder FOLDER`：`qingyumd://open?top=<key>&folder=<id>`，打开文件夹页；只给顶层文件夹时打开它自己的页（`qingyu open 工作` 不是文档时也按文件夹处理）。`qingyu open --trash`：`qingyumd://open?view=trash`。`qingyu new … --open` 写完后打开新文档。
 - `--library DIR` 时，那个文件夹要在应用的列表里（按路径找应用用的 key），否则报 `not_open`。
 - 测试设 `QUIET_MD_OPEN_LOG=<文件>`：链接追加写进这个文件，不交给系统（各平台一样）。
-- **链接格式和安全**（`fdl_core::app_url`）：只有 `open` 一种动作，只做导航，不写、不执行任何东西。参数只认 `top`、`doc`、`block`、`folder`、`view`，每个最多一次；`top`、`doc`、`folder` 只能是 id 字符（字母数字和 `._:-`，最长 200）；`block` 必须是 ref 格式；`view` 只认 `trash`；链接最长 2048。有任何一项不对，整条拒绝，应用提示「无法打开链接」。找不到文档或文件夹（被移走、文件夹不在侧栏）给出提示，不崩。
+- **链接格式和安全**（`fdl_core::app_url`）：`qingyu open` 使用 `open`，打开文档、文件夹或回收站。已有的 `quietmd://open` 仍可打开。分享站使用 `qingyumd://import?share=<slug>`，只接受 43 位 `[A-Za-z0-9_-]` slug。应用在导入或覆盖前会请求确认。链接最长 2048 字节，参数和值按动作校验。
 - **应用端**（`local_files.rs`）：macOS 的 `on_open_urls`，Windows / Linux 的命令行参数，都进 `Incoming`；等窗口列完文件夹再处理链接（`Workspace::open_link`）。文档按 id 找（跨文件夹唯一），`try_open` 打开后用 `block_ref::locate` 找块：位置上的块指纹对得上就用它，否则用全文唯一同指纹的块（块被挪过），再找不到就打开文档并提示「找不到那个块」。找到的块滚到可见（`scroll_to_block`）并进入块选中（`select_block`），和反向链接跳转同一套。块的 ref 规则从 CLI 挪进了 core 的 `block_ref.rs`，两边共用。
-- **注册 scheme：**
-  - macOS：只有 `scripts/release.sh` 生成的正式包在 Info.plist 里声明 `CFBundleURLTypes`（`quietmd`）。`scripts/preview.sh` 的预览包不声明（2026-11-27 定）：预览包和正式包同时存在时，链接只会交给正式版，`qingyu open` 不会把用户带到一个开发版上。实测（LaunchServices 里注册两个按这两份 Info.plist 做的空壳包，问 `NSWorkspace URLsForApplicationsToOpenURL`）：候选只有正式包；换成改之前的预览 plist，两个都是候选。旧的预览包重新跑一次 `preview.sh` 就会被重新注册，不再认领 `quietmd`。
-  - Windows：`packaging/windows/quiet-md.iss` 在 `HKA\Software\Classes\quietmd` 下注册 `URL Protocol`，命令是 `"quiet_md.exe" "%1"`，卸载时删除。验证：装好后在 PowerShell 跑 `Start-Process 'quietmd://open?view=trash'`，或 `qingyu open --trash`，应用应打开回收站；`reg query HKCU\Software\Classes\quietmd\shell\open\command`（全局安装时是 HKLM）能看到命令。
-  - Linux：`.desktop` 的 `MimeType` 加 `x-scheme-handler/quietmd`，`Exec` 改成 `%U`（文件以 `file://` 链接传入，`Incoming::from_args` 也接受）。验证：装好 .desktop 后 `xdg-mime query default x-scheme-handler/quietmd` 应返回 `com.s1dashu.quietmd.desktop`（没有就 `xdg-mime default com.s1dashu.quietmd.desktop x-scheme-handler/quietmd`），再 `xdg-open 'quietmd://open?view=trash'`。AppImage 要由 appimaged 之类的工具把 .desktop 装进系统才会注册。
-  - **开发时在 macOS 上手动测 URL scheme：**
-    - 只测应用怎么处理链接、不经过系统：harness 脚本里的 `url quietmd://…` 步骤（`tools/harness/README.md`），和系统转交走同一个 `Workspace::open_link`。`qingyu open … --dry-run` 打印出 CLI 生成的链接。
-    - 连系统转交一起测（推荐，用测试文档库）：`QUIET_MD_HOME=<临时目录> scripts/preview.sh` 起预览包，然后临时给它加上 scheme 并注册：
-      ```sh
-      app="dist-preview/Quiet.md Preview.app"; pb=/usr/libexec/PlistBuddy; ls=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
-      $pb -c 'Add :CFBundleURLTypes array' -c 'Add :CFBundleURLTypes:0 dict' -c 'Add :CFBundleURLTypes:0:CFBundleURLSchemes array' -c 'Add :CFBundleURLTypes:0:CFBundleURLSchemes:0 string quietmd' "$app/Contents/Info.plist"
-      codesign --force --sign - "$app"; $ls -f "$app"
-      qingyu open --trash        # 或 open 'quietmd://open?view=trash'
-      ```
-      测完重新跑一次 `scripts/preview.sh`（重写 Info.plist 并重新注册），预览包就不再认领 `quietmd`。同一台机器上还装着正式版时，两个都声明了 `quietmd`，系统挑哪个不固定（和是否在运行无关），在没装正式版的机器上测最确定。
-    - 用正式包测：`SIGNING_IDENTITY=- scripts/release.sh` 生成一个 ad-hoc 签名、不公证的正式包（`dist-release.*/Quiet.app`），`lsregister -f` 注册后再 `qingyu open …`。注意它就是正式版：从系统启动时没有 `QUIET_MD_HOME`，打开的是默认文档库。测完 `lsregister -u` 并删掉这个目录，链接回到装好的 Quiet。装着正式版时同样有两个候选。
-  - 应用没有单实例：Windows 和 Linux 上，应用开着时再打开链接会另起一个进程（macOS 由系统交给正在运行的那个）。做单实例转发之前，这两个平台上的 `qingyu open` 会多开一个窗口。
+- **协议注册与验证**：两个测试 URL 是 `qingyumd://open?view=trash` 和 `quietmd://open?view=trash`。应进入回收站。`qingyu open --trash --dry-run` 应输出新协议。
+  - macOS：`scripts/release.sh` 生成的正式包在 Info.plist 里声明两种协议。在干净测试环境安装后，分别在浏览器打开两个 URL。预览包不认领协议。开发时可用 harness 的 `url <URL>` 步骤测试应用处理，由临时库接收链接。
+  - Windows：安装器在 `Software\Classes` 下为两种协议注册 `URL Protocol`。用 PowerShell 分别执行 `Start-Process '<URL>'`。可用 `reg query HKCU\Software\Classes\qingyumd\shell\open\command` 检查注册，并把协议名换成 `quietmd` 再查一次。全局安装使用 HKLM。
+  - Linux（含 AUR）：安装 .desktop 后，分别查询 `xdg-mime query default x-scheme-handler/qingyumd` 和 `xdg-mime query default x-scheme-handler/quietmd`，再分别执行 `xdg-open '<URL>'`。AppImage 需要桌面集成工具安装 .desktop。
+  - Android：用 `adb shell am start -a android.intent.action.VIEW -d '<URL>'` 分别验证冷启动和应用运行中的打开行为。
+  - iOS：用 `xcrun simctl openurl booted '<URL>'` 分别打开两个 URL。真机可从 Safari 打开。
 
 ## GUI 操作 → CLI 命令
 

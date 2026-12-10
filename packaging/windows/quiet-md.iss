@@ -85,7 +85,11 @@ Root: HKA; Subkey: "Software\Classes\Applications\quiet_md.exe\SupportedTypes"; 
 Root: HKA; Subkey: "Software\Classes\Directory\shell\QuietMd"; ValueType: string; ValueName: ""; ValueData: "Open with QingYu"; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\Classes\Directory\shell\QuietMd"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\quiet_md.exe,0"
 Root: HKA; Subkey: "Software\Classes\Directory\shell\QuietMd\command"; ValueType: string; ValueName: ""; ValueData: """{app}\quiet_md.exe"" ""%1"""
-; quietmd:// links (`qingyu open`): they only navigate, see crates/core/src/app_url.rs.
+; QingYu links and the legacy open scheme (crates/core/src/app_url.rs).
+Root: HKA; Subkey: "Software\Classes\qingyumd"; ValueType: string; ValueName: ""; ValueData: "URL:QingYu link"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\qingyumd"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\qingyumd\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\quiet_md.exe,0"
+Root: HKA; Subkey: "Software\Classes\qingyumd\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\quiet_md.exe"" ""%1"""
 Root: HKA; Subkey: "Software\Classes\quietmd"; ValueType: string; ValueName: ""; ValueData: "URL:QingYu link"; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\Classes\quietmd"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
 Root: HKA; Subkey: "Software\Classes\quietmd\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\quiet_md.exe,0"

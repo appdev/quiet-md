@@ -1,13 +1,20 @@
-//! `quietmd://` links: how another program (the `quiet` CLI's `quiet open`) asks the
-//! app to show something. They only navigate: open a document (at one block) or a
-//! folder's page, or offer a connection (a server, a QingYu device code) that the app
-//! asks about before using. Nothing in one writes, runs or reaches outside what is
-//! already open, and anything else in one (another action, an unknown or repeated
-//! parameter, a value that is not an id) is refused whole.
+//! `qingyumd://` links navigate or offer an import from the QingYu share site.
+//! An import link can name only a share. The app asks before writing a note.
 
 use crate::block_ref;
 
-pub const SCHEME: &str = "quietmd";
+pub const SCHEME: &str = "qingyumd";
+// Keep legacy open links for at least two major releases after the migration.
+// Remove only after supported clients and published integrations use SCHEME.
+pub const LEGACY_SCHEME: &str = "quietmd";
+
+pub fn is_link(url: &str) -> bool {
+    url.split_once("://").is_some_and(|(s, _)| s.eq_ignore_ascii_case(SCHEME) || s.eq_ignore_ascii_case(LEGACY_SCHEME))
+}
+
+pub fn valid_share(share: &str) -> bool {
+    share.len() == 43 && share.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
+}
 
 /// What a link shows.
 #[derive(Clone, Debug, PartialEq)]
@@ -21,7 +28,8 @@ pub enum Target {
     /// 回收站 (every top-level folder's).
     Trash,
     QingYuLink { code: String },
-    /// Nothing more than the app itself (`quietmd://open`): it comes forward as it is. The
+    ImportShare { share: String },
+    /// Nothing more than the app itself (`qingyumd://open`): it comes forward as it is. The
     /// website's 打开 Quiet after the desktop signs in.
     App,
 }
@@ -64,6 +72,7 @@ impl Target {
             }
             Target::Trash => q.push(("view", "trash")),
             Target::QingYuLink { code } => { q.push(("view", "qingyu-link")); q.push(("code", code)); }
+            Target::ImportShare { share } => return format!("{SCHEME}://import?share={}", encode(share)),
             Target::App => return format!("{SCHEME}://open"),
         }
         format!("{SCHEME}://open?{}", q.iter().map(|(k, v)| format!("{k}={}", encode(v))).collect::<Vec<_>>().join("&"))
@@ -73,10 +82,14 @@ impl Target {
     pub fn parse(url: &str) -> Result<Target, String> {
         if url.len() > 2048 { return Err("the link is too long".into()); }
         let (scheme, rest) = url.split_once("://").ok_or("not a link")?;
-        if !scheme.eq_ignore_ascii_case(SCHEME) { return Err(format!("not a {SCHEME}:// link")); }
+        if !is_link(url) { return Err(format!("not a {SCHEME}:// link")); }
         let (action, query) = rest.split_once('?').unwrap_or((rest, ""));
+        if action == "import" && scheme.eq_ignore_ascii_case(SCHEME) {
+            let share = query.strip_prefix("share=").filter(|s| valid_share(s)).ok_or("invalid share link")?;
+            return Ok(Target::ImportShare { share: share.into() });
+        }
         let query = query.split_once('#').map_or(query, |(q, _)| q);
-        if action.trim_end_matches('/') != "open" { return Err(format!("unknown action {:?}: links only open things", action.trim_end_matches('/'))); }
+        if action.trim_end_matches('/') != "open" { return Err("unknown link action".into()); }
         if !rest.contains(['?', '#']) { return Ok(Target::App) }
         let (mut top, mut doc, mut block, mut folder, mut view, mut comment, mut code) = (None, None, None, None, None, None, None);
         for pair in query.split('&').filter(|p| !p.is_empty()) {
@@ -130,11 +143,25 @@ mod tests {
             Target::App,
         ] {
             let url = t.to_url();
-            assert!(url.starts_with("quietmd://open?") || t == Target::App, "{url}");
+            assert!(url.starts_with("qingyumd://open"), "{url}");
+            let legacy = url.replacen(SCHEME, LEGACY_SCHEME, 1);
+            assert_eq!(Target::parse(&legacy), Ok(t.clone()), "{legacy}");
             assert_eq!(Target::parse(&url), Ok(t), "{url}");
         }
         assert_eq!(Target::parse("quietmd://open/"), Ok(Target::App));
         assert_eq!(Target::parse("QuietMD://open/?doc=d&block=%232"), Ok(Target::Doc { top: None, doc: "d".into(), block: Some("#2".into()), comment: None }));
+    }
+
+    #[test]
+    fn import_requires_the_new_scheme_and_one_literal_slug() {
+        let share = "A-_".repeat(14) + "0";
+        let target = Target::ImportShare { share: share.clone() };
+        let url = target.to_url();
+        assert_eq!(Target::parse(&url), Ok(target));
+        for bad in [url.replacen(SCHEME, LEGACY_SCHEME, 1), format!("{url}&share={share}"),
+            format!("{url}&url=https://elsewhere.invalid"), format!("{url}#fragment"),
+            format!("{url}&"), format!("{url}x"), url[..url.len() - 1].into(), url.replace("A-", "%41-"),
+        ] { assert!(Target::parse(&bad).is_err(), "{bad}"); }
     }
 
     #[test]

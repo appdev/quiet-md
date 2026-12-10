@@ -34,7 +34,7 @@ The root crate is a binary; rustc won't also make a cdylib of it, so `build-rust
   - **Save**: the save target is a cache file whose finished writes are copied to the chosen document.
   - **Share**: 分享… sends the document's file to the share sheet through a FileProvider.
 - **Sync**: as on the desktop. In addition, the network callback syncs at once when the device comes back online.
-- **Links**: `quietmd://` is registered on QuietActivity (`VIEW`, `BROWSABLE`). The link of an `ACTION_VIEW` intent, at launch or through `onNewIntent` while running, goes to GPUI's `on_open_urls` (`GpuiNative.openUrl`, held until GPUI has started), then to the same `open_link` as on the desktop and iOS.
+- **Links**: `qingyumd://` is registered on QuietActivity (`VIEW`, `BROWSABLE`). The link of an `ACTION_VIEW` intent, at launch or through `onNewIntent` while running, goes to GPUI's `on_open_urls` (`GpuiNative.openUrl`, held until GPUI has started), then to the same `open_link` as on the desktop and iOS.
 
 ## 3. Google OAuth clients
 

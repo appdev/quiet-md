@@ -106,7 +106,7 @@ gpui_ios = { path = "vendor/zed/crates/gpui_ios" }
 # Font downloads without curl (src/url_session.rs).
 objc2 = "0.6"
 block2 = "0.6"
-objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "block2", "NSArray", "NSData", "NSDate", "NSDictionary", "NSEnumerator", "NSError", "NSObject", "NSString", "NSURL", "NSURLRequest", "NSURLResponse", "NSURLSession"] }
+objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "block2", "NSArray", "NSData", "NSDate", "NSDictionary", "NSEnumerator", "NSError", "NSObject", "NSOperation", "NSString", "NSURL", "NSURLRequest", "NSURLResponse", "NSURLSession"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = "0.6"

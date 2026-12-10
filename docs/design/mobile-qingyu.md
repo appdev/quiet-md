@@ -21,7 +21,7 @@
   - 核心库 `crates/core/src/remote/qingyu/`：账号 API、vault-v2 加密、`ObjectStore` 抽象、官方存储 `CloudV2Store`（临时 STS 读 + 预签名写）、双向同步。
   - UI 与运行时 `src/qingyu/`：一个后台线程负责登录、令牌轮换、密钥解锁和每 3 分钟一次的同步，只绑定一个本地文件夹；凭据存在 `<app_data>/qingyu/`（0600）。
 - 轻羽云 API 只有邮箱 + 密码登录。刷新令牌时 access 和 refresh 会一起轮换（`qingyu-server/docs/CLIENT_API.md`），所以不能把电脑上的令牌直接放进二维码，否则手机一刷新，电脑就掉线。
-- 已有的二维码能力：`fdl_core::remote::cloud::local::qr` 生成点阵，`cloud::ui::own::qr` 负责绘制；`quietmd://` 深链由 Android 的 intent-filter 接收，经 `app_url::parse` 解析后交给 `local_files.rs` 分发。
+- 已有的二维码能力：`fdl_core::remote::cloud::local::qr` 生成点阵，`cloud::ui::own::qr` 负责绘制；`qingyumd://` 深链由 Android 的 intent-filter 接收，经 `app_url::parse` 解析后交给 `local_files.rs` 分发。
 
 ## 2. 总体结构
 
@@ -145,7 +145,7 @@
 设置 › 同步 › 轻羽云 › 添加设备
   POST device-link ───────────────► 生成一次性设备码（5 分钟）
   ◄──────────────── {code, expiresAt, expiresIn}
-显示二维码 quietmd://…code=…
+显示二维码 qingyumd://…code=…
                                                           相机扫码 / 粘贴链接
                                   ◄────────────── POST device-link-redeem {code, deviceName}
                                   校验未用、未过期，标记已用
@@ -187,7 +187,7 @@
 ### 5.3 核心库与深链
 
 - `crates/core/src/remote/qingyu/api.rs` 新增 `create_device_link()` 和 `redeem_device_link(code, device_name)`。
-- `crates/core/src/app_url.rs` 新增 `Target::QingYuLink { code }`，链接形如 `quietmd://open?view=qingyu-link&code=<code>`，并补上解析和生成的往返测试。
+- `crates/core/src/app_url.rs` 新增 `Target::QingYuLink { code }`，链接形如 `qingyumd://open?view=qingyu-link&code=<code>`，并补上解析和生成的往返测试。
 - 链接里不带服务器地址，手机固定使用 `API_ORIGIN`，避免被诱导连到别的服务器。
 
 ### 5.4 客户端
@@ -204,8 +204,8 @@
     - 取景框：正方形，边长为短边的 68%，中心在屏幕高度 40% 处；框外压暗（#99000000），四角为 24dp 长、4dp 粗的白色圆头短线，不画扫描线。
     - 提示：取景框下方 24dp，白色 15sp，左右留 40dp，居中，可换行。
     - 点关闭或系统返回：直接回到打开扫码前的页面（欢迎页或「设置 › 同步」），中间不经过其他页。
-    - 扫到 `quietmd://` 链接后先通过 `QuietNative.scanned` 记下，再沿用深链分发流程。
-  - iOS：本期不做 App 内扫码。点「扫码登录」时提示「用系统相机扫电脑上的二维码」；系统相机识别到 `quietmd://` 链接后会直接打开 App。
+    - 扫到 `qingyumd://` 链接后先通过 `QuietNative.scanned` 记下，再沿用深链分发流程。
+  - iOS：本期不做 App 内扫码。点「扫码登录」时提示「用系统相机扫电脑上的二维码」；系统相机识别到 `qingyumd://` 链接后会直接打开 App。
   - 兜底：剪贴板里有这种链接时，点「扫码登录」先进入确认页。
 - **深链分发**（`local_files.rs`）：手机收到 `Target::QingYuLink` 时：
   - 与 App 内扫码页刚记下的链接一致：直接兑换设备码，在欢迎页或「设置 › 同步」显示进度与结果。

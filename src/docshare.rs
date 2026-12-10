@@ -17,6 +17,10 @@ pub(crate) mod picture;
 #[cfg(not(target_family = "wasm"))]
 mod web;
 #[cfg(not(target_family = "wasm"))]
+mod import;
+#[cfg(not(target_family = "wasm"))]
+pub(crate) use import::ImportDialog;
+#[cfg(not(target_family = "wasm"))]
 pub(crate) use web::queue_web_share_update;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -124,7 +128,7 @@ impl Workspace {
     pub(crate) fn render_doc_share(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         if !self.share_open() { return None; }
         #[cfg(not(target_family = "wasm"))]
-        if let Some(dialog) = self.render_web_confirmation(cx) { return Some(dialog); }
+        if let Some(dialog) = self.render_web_confirmation(window, cx) { return Some(dialog); }
         let p = self.share_panel.as_ref()?;
         let bounds = self.folder_page.anchor("doc-share")?;
         let (mut at, anchor) = crate::design::hang(bounds, Align::Start, None);

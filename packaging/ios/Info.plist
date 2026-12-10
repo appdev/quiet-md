@@ -18,7 +18,7 @@
 	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
-	<!-- quietmd:// links: `quiet open`'s links. -->
+	<!-- qingyumd:// links: `quiet open`'s links. -->
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
@@ -26,6 +26,7 @@
 			<string>com.s1dashu.quietmd</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
+				<string>qingyumd</string>
 				<string>quietmd</string>
 			</array>
 		</dict>

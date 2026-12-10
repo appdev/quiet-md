@@ -20,6 +20,32 @@ pub struct Profile {
     pub session_expires_at: Option<u64>,
 }
 
+impl Profile {
+    pub fn share_author(&self) -> &str {
+        let name = self.display_name.trim();
+        // Accounts created with just an email have its local part as their display name.
+        let Some((prefix, _)) = self.email.split_once('@') else { return "" };
+        if name.eq_ignore_ascii_case(prefix) || name.eq_ignore_ascii_case(&self.email) || name.eq_ignore_ascii_case(&self.name)
+            || name.chars().count() > 80 || name.chars().any(char::is_control) { "" } else { name }
+    }
+}
+
+#[cfg(test)]
+mod share_author_tests {
+    use super::*;
+
+    #[test]
+    fn share_author_does_not_prefill_email_identifiers() {
+        let mut profile = Profile { email: "fixture123@example.test".into(), name: "other-account-id".into(),
+            display_name: "Fixture123".into(), ..Default::default() };
+        assert_eq!(profile.share_author(), "");
+        profile.display_name = profile.email.clone();
+        assert_eq!(profile.share_author(), "");
+        profile.display_name = "A public pen name".into();
+        assert_eq!(profile.share_author(), "A public pen name");
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct Subscription {

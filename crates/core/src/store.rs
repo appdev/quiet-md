@@ -26,6 +26,10 @@ use layout::{parent_rel, base_name, stem_of, join_rel};
 #[path = "migrate.rs"] mod migrate;
 #[path = "meta.rs"] mod meta;
 pub use meta::{Device, DeviceInfo, device, set_device_name, origins};
+#[cfg(not(target_family = "wasm"))]
+#[path = "share_import_store.rs"] mod share_import_store;
+#[cfg(not(target_family = "wasm"))]
+pub use share_import_store::{ImportDecision, LocalShare};
 pub use migrate::{MigrationState, ConsentReason, DeviceHint, MigrationReport, RestoreReport, SyncService, sync_of, sync_drive, set_ubiquity_probe};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -129,6 +133,15 @@ pub struct Meta {
     /// What the file holds; follows from its extension like `markdown`.
     #[serde(default, skip_serializing_if = "DocKind::is_doc")]
     pub kind: DocKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<ShareSource>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ShareSource {
+    pub share: String,
+    pub version: u64,
+    pub content_hash: String,
 }
 
 impl Meta {
@@ -191,7 +204,7 @@ impl Default for Meta {
             width: None, catalogue_closed: true,
             parent: None, order: 0, starred: 0, reading: false,
             info: InfoRow::default(), refs_hidden: false, kept: false, table_widths: vec![], table_nowrap: vec![], table_merges: vec![], table_merge_keys: vec![], folds: vec![], wraps: vec![], code_captions: vec![],
-            markdown: false, path: None, name: None, rel: String::new(), kind: DocKind::Doc,
+            markdown: false, path: None, name: None, rel: String::new(), kind: DocKind::Doc, source: None,
         }
     }
 }
@@ -752,6 +765,8 @@ struct Attached {
     wraps: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     code_captions: Vec<(String, String)>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    source: Option<ShareSource>,
 }
 
 type DiskIndex = BTreeMap<String, Attached>;
@@ -759,13 +774,13 @@ type DiskIndex = BTreeMap<String, Attached>;
 impl Attached {
     fn of(id: &str, m: &Meta) -> Self {
         Attached { id: id.to_string(), created: m.created, modified: m.modified, pinned: m.pinned, starred: 0, pin_order: m.pin_order.clone(), pinned_at: m.pinned_at, order: m.order, top_order: m.top_order,
-            width: m.width, catalogue_closed: m.catalogue_closed, reading: m.reading, info: m.info, refs_hidden: m.refs_hidden, kept: m.kept, table_widths: m.table_widths.clone(), table_nowrap: m.table_nowrap.clone(), table_merges: m.table_merges.clone(), table_merge_keys: m.table_merge_keys.clone(), folds: m.folds.clone(), wraps: m.wraps.clone(), code_captions: m.code_captions.clone() }
+            width: m.width, catalogue_closed: m.catalogue_closed, reading: m.reading, info: m.info, refs_hidden: m.refs_hidden, kept: m.kept, table_widths: m.table_widths.clone(), table_nowrap: m.table_nowrap.clone(), table_merges: m.table_merges.clone(), table_merge_keys: m.table_merge_keys.clone(), folds: m.folds.clone(), wraps: m.wraps.clone(), code_captions: m.code_captions.clone(), source: m.source.clone() }
     }
     /// `starred` is read (`take_star`), and `of` writes it no more: saving drops it from the disk.
     fn meta(&self) -> Meta {
         Meta { created: self.created, modified: self.modified, pinned: self.pinned || self.starred > 0, pin_order: self.pin_order.clone(),
             pinned_at: if self.pinned_at > 0 || self.pinned { self.pinned_at } else { self.starred }, order: self.order, top_order: self.top_order,
-            width: self.width, catalogue_closed: self.catalogue_closed, reading: self.reading, info: self.info, refs_hidden: self.refs_hidden, kept: self.kept, table_widths: self.table_widths.clone(), table_nowrap: self.table_nowrap.clone(), table_merges: self.table_merges.clone(), table_merge_keys: self.table_merge_keys.clone(), folds: self.folds.clone(), wraps: self.wraps.clone(), code_captions: self.code_captions.clone(), ..Default::default() }
+            width: self.width, catalogue_closed: self.catalogue_closed, reading: self.reading, info: self.info, refs_hidden: self.refs_hidden, kept: self.kept, table_widths: self.table_widths.clone(), table_nowrap: self.table_nowrap.clone(), table_merges: self.table_merges.clone(), table_merge_keys: self.table_merge_keys.clone(), folds: self.folds.clone(), wraps: self.wraps.clone(), code_captions: self.code_captions.clone(), source: self.source.clone(), ..Default::default() }
     }
 }
 
@@ -3854,16 +3869,18 @@ impl Store {
     /// `save_now`, a new id going into folder `parent`.
     fn save_in(&mut self, id: &str, doc: &Document, parent: Option<&str>) -> Result<Meta> {
         let new = !self.index.contains_key(id);
-        if new {
-            let t = now();
-            let dir = self.folder_rel(parent);
-            let rel = if self.flat { String::new() } else { join_rel(&dir, &self.free_name(&dir, &file_name_for(&doc.title.text), Some("xml"), None)) };
-            self.index.insert(id.to_string(), Meta { created: t, modified: t, rel, ..Default::default() });
-            if !dir.is_empty() { derive_tree(&mut self.index); }
-        }
+        if new { self.register_document(id, &doc.title.text, parent); }
         let r = self.write_doc(id, doc);
         if r.is_err() && new { self.index.remove(id); }
         r
+    }
+
+    fn register_document(&mut self, id: &str, title: &str, parent: Option<&str>) {
+        let t = now();
+        let dir = self.folder_rel(parent);
+        let rel = if self.flat { String::new() } else { join_rel(&dir, &self.free_name(&dir, &file_name_for(title), Some("xml"), None)) };
+        self.index.insert(id.to_string(), Meta { created: t, modified: t, rel, ..Default::default() });
+        if !dir.is_empty() { derive_tree(&mut self.index); }
     }
 
     fn write_doc(&mut self, id: &str, doc: &Document) -> Result<Meta> {
@@ -4456,6 +4473,10 @@ impl Store {
     /// 恢复: put a deleted page (and the pages that went with it) back. True
     /// when its parent page is gone, so it landed at the top of 我的文档库.
     pub fn restore(&mut self, id: &str) -> Result<bool> {
+        self.restore_with_share_sources(id, &HashSet::new())
+    }
+
+    pub fn restore_with_share_sources(&mut self, id: &str, elsewhere: &HashSet<String>) -> Result<bool> {
         let _lock = self.begin_write()?;
         anyhow::ensure!(self.trash.contains_key(id), "回收站中没有这篇文档");
         let mut group = self.trash_group(id);
@@ -4467,7 +4488,7 @@ impl Store {
         for k in &group {
             let Some(t) = self.trash.get(k) else { continue };
             let parent = if k == id && moved { None } else { t.meta.parent.clone().filter(|p| self.index.get(p).is_some_and(|m| m.folder.is_some())) };
-            self.untrash(k, parent, None).with_context(|| format!("恢复文档 {k} 失败，已恢复的文档保留在文档库"))?;
+            self.untrash_with_share_sources(k, parent, None, elsewhere).with_context(|| format!("恢复文档 {k} 失败，已恢复的文档保留在文档库"))?;
         }
         if let Err(e) = self.save_trash() {
             self.warnings.push(format!("文档已恢复，回收站索引清理失败：{e}"));
@@ -4479,7 +4500,18 @@ impl Store {
     /// old name (numbered when taken); `place` overrides its position.
     /// Its links are rewritten for where it lands.
     fn untrash(&mut self, id: &str, parent: Option<String>, place: Option<(u64, Option<u64>)>) -> Result<()> {
-        let t = self.trash.get(id).cloned().ok_or_else(|| anyhow::anyhow!("恢复内容已不在回收站"))?;
+        self.untrash_with_share_sources(id, parent, place, &HashSet::new())
+    }
+
+    pub fn active_share_sources(&self) -> impl Iterator<Item = &str> {
+        self.index.iter().filter(|(id, _)| self.index_has(id)).filter_map(|(_, m)| m.source.as_ref().map(|s| s.share.as_str()))
+    }
+
+    fn untrash_with_share_sources(&mut self, id: &str, parent: Option<String>, place: Option<(u64, Option<u64>)>, elsewhere: &HashSet<String>) -> Result<()> {
+        let mut t = self.trash.get(id).cloned().ok_or_else(|| anyhow::anyhow!("恢复内容已不在回收站"))?;
+        if t.meta.source.as_ref().is_some_and(|s| elsewhere.contains(&s.share) || self.active_share_sources().any(|slug| slug == s.share)) {
+            t.meta.source = None;
+        }
         anyhow::ensure!(safe_entry_id(id), BAD_ID);
         let src = self.trash_path(id);
         let root = self.top_dir.fs_canonicalize()?;

@@ -1,7 +1,7 @@
 //! What the CLI asks of the app rather than of the library: which folders the
 //! sidebar lists (`qingyu folders`, the same `folders.json` and the same
 //! `TopFolders` code as 添加文件夹 / 从侧栏移除; a running app follows the file), and
-//! showing a document or folder there (`qingyu open`, a `quietmd://` link the
+//! showing a document or folder there (`qingyu open`, a `qingyumd://` link the
 //! system hands to the app, launching it if need be).
 
 use std::path::{Path, PathBuf};
@@ -212,7 +212,7 @@ fn launch(url: &str) -> R<()> {
         else { std::process::Command::new("xdg-open") };
     let o = cmd.arg(url).output().map_err(|e| fail("launch", format!("could not hand the link to the system: {e}")))?;
     if !o.status.success() {
-        return Err(fail("launch", format!("the system could not open the link: {}", String::from_utf8_lossy(&o.stderr).trim())).hint("is QingYu installed? Its installer registers quietmd:// links"));
+        return Err(fail("launch", format!("the system could not open the link: {}", String::from_utf8_lossy(&o.stderr).trim())).hint("is QingYu installed? Its installer registers qingyumd:// links"));
     }
     Ok(())
 }

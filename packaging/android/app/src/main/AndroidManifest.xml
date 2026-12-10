@@ -15,10 +15,11 @@
         android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|navigation|uiMode|density|fontScale|layoutDirection|locale"
         android:windowSoftInputMode="adjustNothing">
       <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
-      <!-- quietmd:// links (crates/core/src/app_url.rs): `quiet open`'s links. -->
+      <!-- qingyumd:// links (crates/core/src/app_url.rs): `quiet open`'s links. -->
       <intent-filter>
         <action android:name="android.intent.action.VIEW"/>
         <category android:name="android.intent.category.DEFAULT"/><category android:name="android.intent.category.BROWSABLE"/>
+        <data android:scheme="qingyumd"/>
         <data android:scheme="quietmd"/>
       </intent-filter>
     </activity>

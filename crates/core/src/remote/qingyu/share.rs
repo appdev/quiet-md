@@ -10,9 +10,11 @@ use sha2::{Digest, Sha256};
 use std::{cell::RefCell, collections::BTreeMap, fs, io::ErrorKind, path::{Path, PathBuf}, sync::{Mutex, MutexGuard}};
 use uuid::Uuid;
 
-const SITE: &str = "https://share.qynotes.com";
-const FILE_LIMIT: u64 = 10 * 1024 * 1024;
-const MD_LIMIT: usize = 256 * 1024;
+pub(super) const SITE: &str = "https://share.qynotes.com";
+pub(super) const FILE_LIMIT: u64 = 10 * 1024 * 1024;
+pub(super) const ATTACHMENT_LIMIT: usize = 20;
+pub(super) const TOTAL_LIMIT: u64 = 100 * 1024 * 1024;
+pub(super) const MD_LIMIT: usize = 256 * 1024;
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -20,12 +22,22 @@ pub struct Record {
     pub slug: String,
     pub url: String,
     pub version: u64,
+    #[serde(default = "import_allowed")]
+    pub importable: bool,
+    #[serde(default)]
+    pub likes: u64,
+    #[serde(default)]
+    pub imports: u64,
+    #[serde(default)]
+    author: String,
     source_id: String,
     title: String,
     markdown: String,
     #[serde(default)]
     theme_hash: Option<String>,
 }
+
+fn import_allowed() -> bool { true }
 
 impl Record {
     fn validate(self, source: &str) -> Result<Self> {
@@ -60,12 +72,18 @@ struct Pending {
     #[serde(default)]
     theme: Option<ShareTheme>,
     files: Vec<Attachment>,
+    #[serde(default)]
+    importable: Option<bool>,
+    #[serde(default)]
+    author: Option<String>,
 }
 
 impl Pending {
     fn payload(&self, source: &str) -> Value {
         let mut body = json!({"title":self.title,"markdown":self.markdown});
         if let Some(theme) = &self.theme { body["theme"] = json!(theme); }
+        if let Some(importable) = self.importable { body["importable"] = json!(importable); }
+        if let Some(author) = &self.author { body["author"] = json!(author); }
         if let Some(revision) = &self.previous { body["version"] = json!(revision.version); }
         else { body["sourceId"] = json!(source); }
         body
@@ -74,7 +92,7 @@ impl Pending {
 
 pub enum Action {
     Inspect,
-    Publish { note: SavedNote, previous: Option<Revision> },
+    Publish { note: SavedNote, previous: Option<Revision>, importable: bool, author: String },
     Sync(std::sync::Arc<SavedNote>),
     Resume,
     Revoke(Revision),
@@ -216,7 +234,7 @@ fn snapshot(doc: &Document, theme: Option<&ShareTheme>, root: &Path, base: &Path
     ensure!(referenced.len() == files.len(), "The note contains an existing public attachment reference");
     ensure!(!markdown.trim().is_empty() && markdown.len() <= MD_LIMIT, "Markdown must be nonempty and at most 256 KiB");
     let theme = theme.filter(|theme| theme.valid()).cloned();
-    Ok(Pending { previous, title, markdown, theme, files: files.into_values().collect() })
+    Ok(Pending { previous, title, markdown, theme, files: files.into_values().collect(), importable: None, author: None })
 }
 
 fn matches_pending(current: &Record, pending: &Pending) -> bool {
@@ -225,6 +243,8 @@ fn matches_pending(current: &Record, pending: &Pending) -> bool {
     })
         && current.title == pending.title && current.markdown == pending.markdown
         && current.theme_hash == pending.theme.as_ref().map(ShareTheme::hash)
+        && pending.importable.is_none_or(|value| current.importable == value)
+        && pending.author.as_ref().is_none_or(|value| current.author == *value)
 }
 
 fn filename_header(name: &str) -> String {
@@ -324,15 +344,15 @@ pub fn run<H: Http>(api: &ApiClient<H>, local: &Path, account: &str, source: &st
     let current = owner(api, source)?;
     match action {
         Action::Inspect | Action::Revoke(_) => unreachable!(),
-        Action::Publish { note, previous } => {
+        Action::Publish { note, previous, importable, author } => {
             ensure!(pending.is_none(), "Resume or discard the pending snapshot first");
             ensure!(current.as_ref().map(Record::revision) == previous, "The published version changed. Reload it before updating.");
-            publish(api, source, &dir, &scope, &note, current, control, mutation)
+            publish(api, source, &dir, &scope, &note, current, Some((importable, &author)), control, mutation)
         }
         Action::Sync(note) => {
             // An automatic save can only update an existing public link. It may never create one.
             let Some(active) = current else { return Ok(state(api, None, pending.as_ref())) };
-            publish(api, source, &dir, &scope, &note, Some(active), control, mutation)
+            publish(api, source, &dir, &scope, &note, Some(active), None, control, mutation)
         }
         Action::Resume => {
             let active = resume(api, source, &dir, pending.ok_or_else(|| anyhow!("No pending snapshot"))?, current, control, mutation)?;
@@ -347,12 +367,13 @@ pub fn run<H: Http>(api: &ApiClient<H>, local: &Path, account: &str, source: &st
 }
 
 fn publish<H: Http>(api: &ApiClient<H>, source: &str, dir: &Path, scope: &str, note: &SavedNote, current: Option<Record>,
-    control: &Control, mutation: MutexGuard<'_, ()>) -> Result<State> {
+    confirmed: Option<(bool, &str)>, control: &Control, mutation: MutexGuard<'_, ()>) -> Result<State> {
     private_dir(dir.parent().unwrap(), true)?;
     let stage = dir.with_file_name(Uuid::new_v4().to_string());
     private_dir(&stage, false)?;
     let prepare = || {
         let mut pending = snapshot(&note.doc, note.theme.as_ref(), &note.root, &note.base, current.as_ref().map(Record::revision), &stage, scope)?;
+        if let Some((importable, author)) = confirmed { pending.importable = Some(importable); pending.author = Some(author.into()); }
         if serde_json::to_vec(&pending.payload(source))?.len() > 1024 * 1024 {
             pending.theme = None;
             ensure!(serde_json::to_vec(&pending.payload(source))?.len() <= 1024 * 1024, "Share request exceeds 1 MiB");
@@ -447,7 +468,7 @@ mod tests {
                     let body = body();
                     assert!(body.get("html").is_none());
                     s.row = Some(json!({"title": body["title"], "markdown":body["markdown"], "themeHash":theme_hash(&body), "sourceId":body["sourceId"], "slug":slug,
-                        "url":format!("{SITE}/n/{slug}"), "version":1}));
+                        "url":format!("{SITE}/n/{slug}"), "version":1,"importable":body["importable"].as_bool().unwrap_or(true),"author":body["author"].as_str().unwrap_or("")}));
                     Err(Error::Offline("create reply lost".into()))
                 }
                 ("PUT", route) if route.contains("/files/") => {
@@ -471,6 +492,7 @@ mod tests {
                     row["title"] = body["title"].clone();
                     row["markdown"] = body["markdown"].clone();
                     row["themeHash"] = json!(theme_hash(&body));
+                    for key in ["importable", "author"] { if let Some(value) = body.get(key) { row[key] = value.clone(); } }
                     let result = row.clone();
                     let keep: std::collections::BTreeSet<_> = refs(result["markdown"].as_str().unwrap()).collect();
                     s.files.retain(|id, _| keep.contains(id));
@@ -521,7 +543,7 @@ mod tests {
         std::thread::scope(|scope| {
             let note = SavedNote { doc, root: dir.clone(), base: dir.clone(), theme: theme() };
             let perform = &perform;
-            let publishing = scope.spawn(move || perform(Action::Publish { note, previous: None }));
+            let publishing = scope.spawn(move || perform(Action::Publish { note, previous: None, importable: true, author: String::new() }));
             started.recv_timeout(Duration::from_secs(5)).unwrap();
             fs::write(draft.join("publish.json"), b"{corrupt").unwrap();
             let open = perform(Action::Inspect).unwrap().active.unwrap();
@@ -553,7 +575,7 @@ mod tests {
         let doc = markdown::parse_file("Synthetic body", "Synthetic", None);
         private_dir(&dir, false).unwrap();
         let note = SavedNote { doc, root: dir.clone(), base: dir.clone(), theme: theme() };
-        let active = perform(Action::Publish { note, previous: None }).unwrap().active.unwrap();
+        let active = perform(Action::Publish { note, previous: None, importable: true, author: String::new() }).unwrap().active.unwrap();
         api.http.0.borrow_mut().fail_delete_reply = true;
         api.http.0.borrow_mut().fail_listing_after_delete = true;
         assert!(perform(Action::Revoke(active.revision())).unwrap().active.is_none());
@@ -577,7 +599,7 @@ mod tests {
         let control = Control::default();
         let perform = |account, action| run(&api, &dir, account, &source, action, &control);
         // what the app's HTML writer leaves for the snapshot to fill
-        let publish = |doc, previous| Action::Publish { note: SavedNote { doc, root: dir.clone(), base: dir.clone(), theme: theme() }, previous };
+        let publish = |doc, previous| Action::Publish { note: SavedNote { doc, root: dir.clone(), base: dir.clone(), theme: theme() }, previous, importable: true, author: String::new() };
         let missing = markdown::parse_file("[attachment](missing.pdf)", "Missing attachment", None);
         assert!(perform("account-a", publish(missing, None)).is_err());
         assert_eq!(api.http.0.borrow().posts, 0);
@@ -624,7 +646,7 @@ mod tests {
         assert_eq!(api.http.0.borrow().posts, 0);
 
         api.http.0.borrow_mut().fail_create = true;
-        let created = perform(Action::Publish { note: note(original), previous: None });
+        let created = perform(Action::Publish { note: note(original), previous: None, importable: true, author: "Confirmed Name".into() });
         assert!(created.is_err());
         let unstarted = sync("This save must not publish the draft").unwrap();
         assert!(unstarted.pending && unstarted.active.is_none());

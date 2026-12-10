@@ -120,3 +120,82 @@ impl fdl_core::remote::Http for NsHttp {
         r
     }
 }
+
+use objc2::{ClassType, runtime::ProtocolObject};
+use objc2_foundation::{NSObject, NSObjectProtocol, NSURLRequest, NSURLSessionDelegate, NSURLSessionTask, NSURLSessionTaskDelegate};
+
+objc2::define_class!(
+    #[unsafe(super(NSObject))]
+    struct ShareNoRedirect;
+
+    unsafe impl NSObjectProtocol for ShareNoRedirect {}
+    unsafe impl NSURLSessionDelegate for ShareNoRedirect {}
+    unsafe impl NSURLSessionTaskDelegate for ShareNoRedirect {
+        #[unsafe(method(URLSession:task:willPerformHTTPRedirection:newRequest:completionHandler:))]
+        fn refuse_redirect(&self, _: &NSURLSession, _: &NSURLSessionTask, _: &NSHTTPURLResponse, _: &NSURLRequest,
+            completion: &block2::DynBlock<dyn Fn(*mut NSURLRequest)>) {
+            completion.call((std::ptr::null_mut(),));
+        }
+    }
+);
+
+/// A public share uses iOS's proxy and VPN settings. Save response bytes to
+/// URLSession's temporary file so a response cannot exhaust memory.
+pub struct PublicShareHttp(NsHttp);
+
+impl PublicShareHttp {
+    pub fn new() -> Self {
+        let config = NSURLSessionConfiguration::ephemeralSessionConfiguration();
+        config.setTimeoutIntervalForRequest(30.);
+        config.setTimeoutIntervalForResource(120.);
+        config.setHTTPShouldSetCookies(false);
+        let delegate: objc2::rc::Retained<ShareNoRedirect> = unsafe { objc2::msg_send![ShareNoRedirect::class(), new] };
+        // The delegate has no state and the session creates its own serial queue.
+        let session = unsafe { NSURLSession::sessionWithConfiguration_delegate_delegateQueue(
+            &config, Some(ProtocolObject::from_ref(&*delegate)), None) };
+        Self(NsHttp { session })
+    }
+
+    pub fn send_limited(&self, req: fdl_core::remote::Request, limit: u64) -> fdl_core::remote::Result<fdl_core::remote::Response> {
+        use fdl_core::remote::{Error, Response};
+        use objc2_foundation::NSMutableURLRequest;
+        objc2::rc::autoreleasepool(|_| {
+            let url = NSURL::URLWithString(&NSString::from_str(&req.url)).ok_or_else(|| Error::Other("Invalid share URL".into()))?;
+            let request = NSMutableURLRequest::requestWithURL(&url);
+            request.setHTTPMethod(&NSString::from_str(&req.method));
+            let (tx, rx) = mpsc::channel();
+            let done = block2::RcBlock::new(move |file: *mut NSURL, reply: *mut NSURLResponse, error: *mut NSError| {
+                let (file, reply, error) = unsafe { (file.as_ref(), reply.as_ref(), error.as_ref()) };
+                let read = || {
+                    if let Some(e) = error { return Err(Error::Offline(e.localizedDescription().to_string())) }
+                    let status = reply.and_then(|r| r.downcast_ref::<NSHTTPURLResponse>())
+                        .ok_or_else(|| Error::Other("No HTTP response".into()))?.statusCode().clamp(0, 999) as u16;
+                    let body = if status == 200 {
+                        let path = file.and_then(NSURL::path).ok_or_else(|| Error::Other("No response file".into()))?;
+                        fdl_core::store::read_bounded(Path::new(&path.to_string()), limit).map_err(|e| Error::Other(e.to_string()))?
+                    } else { vec![] };
+                    Ok(Response { status, body, ..Default::default() })
+                };
+                let _ = tx.send(read());
+            });
+            // The callback only reads its temporary file and sends back owned bytes.
+            let task = unsafe { self.0.session.downloadTaskWithRequest_completionHandler(&request, &done) };
+            task.resume();
+            loop {
+                match rx.recv_timeout(Duration::from_millis(100)) {
+                    Ok(result) => return result,
+                    Err(mpsc::RecvTimeoutError::Timeout) if task.countOfBytesReceived().max(0) as u64 > limit => {
+                        task.cancel();
+                        return Err(Error::Other("Share response exceeds its size limit".into()));
+                    }
+                    Err(mpsc::RecvTimeoutError::Timeout) => {}
+                    Err(mpsc::RecvTimeoutError::Disconnected) => return Err(Error::Other("No HTTP response".into())),
+                }
+            }
+        })
+    }
+}
+
+impl Drop for PublicShareHttp {
+    fn drop(&mut self) { self.0.session.finishTasksAndInvalidate(); }
+}

@@ -538,6 +538,10 @@ pub struct Workspace {
     /// Header "…" menu and its open submenu.
     pub doc_menu: bool,
     pub(crate) share_panel: Option<crate::docshare::SharePanel>,
+    #[cfg(not(target_family = "wasm"))]
+    pub(crate) share_import: Option<crate::docshare::ImportDialog>,
+    #[cfg(not(target_family = "wasm"))]
+    pub(crate) share_import_busy: bool,
     pub doc_sub: Option<DocSub>,
     /// 窗口保持在最前 (the "…" menu): this window floats above other apps'; not remembered.
     pub on_top: bool,
@@ -902,6 +906,10 @@ impl Workspace {
             more_bounds: Default::default(),
             doc_menu: false,
             share_panel: None,
+            #[cfg(not(target_family = "wasm"))]
+            share_import: None,
+            #[cfg(not(target_family = "wasm"))]
+            share_import_busy: false,
             on_top: false,
             focus_mode: Default::default(),
             doc_sub: None,
@@ -1951,7 +1959,7 @@ impl Workspace {
 
     /// All live views share the store's save baseline, so install the accepted
     /// revision in each of them before a sibling's pending autosave can run.
-    fn adopt_external(&mut self, id: &str, doc: crate::model::Document, cx: &mut Context<Self>) {
+    pub(crate) fn adopt_external(&mut self, id: &str, doc: crate::model::Document, cx: &mut Context<Self>) {
         let core = crate::editor::core::Core::new(doc);
         let install = |w: &mut Self, cx: &mut Context<Self>| {
             if let Some(p) = &mut w.preview { p.core = core.clone(); }
@@ -1970,7 +1978,7 @@ impl Workspace {
             }
             cx.notify();
         };
-        install(self, cx);
+        if self.current.as_deref().is_some_and(|current| self.store.same_file(current, id)) { install(self, cx); }
         for peer in Self::other_workspaces(cx) {
             if peer.read(cx).current.as_deref().is_some_and(|c| self.store.same_file(c, id)) {
                 peer.update(cx, install);
@@ -2906,6 +2914,10 @@ impl Render for Workspace {
         let search = self.render_search(window, cx);
         let doc_menu = self.render_doc_menu(window, cx);
         let doc_share = self.render_doc_share(window, cx);
+        #[cfg(not(target_family = "wasm"))]
+        let share_import = self.render_share_import(cx);
+        #[cfg(target_family = "wasm")]
+        let share_import: Option<AnyElement> = None;
         let doc_info = self.render_doc_info(cx);
         let comments_page = self.render_comments_page(window, cx);
         let history_ask = self.render_history_ask(cx);
@@ -2935,7 +2947,7 @@ impl Render for Workspace {
         // a dialog holds the keyboard while open (Esc and ↩ go to it, not to the editor behind)
         let dialog_open = self.export_md.is_some() || self.doc_info.is_some() || self.import_apps.is_some() || self.comments_page.is_some() || self.timeline.ask.is_some();
         #[cfg(not(target_family = "wasm"))]
-        let dialog_open = dialog_open || self.web_share_confirmation_open(cx) || matches!(self.qingyu.dialog, Some(crate::qingyu::ui::QingYuDialog::Account(_)));
+        let dialog_open = dialog_open || self.share_import.is_some() || self.web_share_confirmation_open(cx) || matches!(self.qingyu.dialog, Some(crate::qingyu::ui::QingYuDialog::Account(_)));
         self.dialog_focus.sync(dialog_open, window, cx);
         let confirm = self.render_confirm(window, cx);
         let trash_menu = self.render_trash_menu(cx);
@@ -3175,9 +3187,9 @@ impl Render for Workspace {
                 }
                 let undo = ev.keystroke.modifiers.secondary(cx) && matches!(ev.keystroke.key.as_str(), "z" | "y");
                 if w.store.file_task_busy() || (w.file_history.busy && !undo) { cx.stop_propagation(); return; }
+                #[cfg(not(target_family = "wasm"))]
+                if ev.keystroke.key == "escape" && (w.share_import.is_some() || w.web_share_confirmation_open(cx)) { return; }
                 if ev.keystroke.key == "escape" && w.share_open() {
-                    #[cfg(not(target_family = "wasm"))]
-                    if w.web_share_confirmation_open(cx) { return; }
                     w.close_doc_share(cx);
                     cx.stop_propagation();
                     return;
@@ -3253,6 +3265,7 @@ impl Render for Workspace {
             .children(phone_held)
             .children(doc_menu)
             .children(doc_share)
+            .children(share_import)
             .children(mode_menu)
             .children(tab_menu)
             .children(divider_drag)

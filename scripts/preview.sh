@@ -90,7 +90,7 @@ for locale in en zh-Hans zh-Hant; do
   printf '"CFBundleName" = "%s";\n"CFBundleDisplayName" = "%s";\n"NSDocumentsFolderUsageDescription" = "%s";\n' \
     "$display_name" "$display_name" "$permission" > "$resources/InfoPlist.strings"
 done
-# No CFBundleURLTypes: quietmd:// links (`qingyu open`) go to the installed Quiet.md only, never to
+# No CFBundleURLTypes: qingyumd:// links (`qingyu open`) go to the installed Quiet.md only, never to
 # this preview. To try them against a build, see docs/design/CLI.md (测试 URL scheme).
 # Signed with one fixed certificate (the first Apple Development identity, or PREVIEW_SIGN_IDENTITY) and
 # one identifier, the binary that runs as well as the bundle: the keychain grants access by that

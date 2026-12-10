@@ -947,7 +947,7 @@ impl Editor {
         cx.notify();
     }
 
-    /// 复制链接: a `quietmd://` link that opens this page with the thread picked.
+    /// 复制链接: a `qingyumd://` link that opens this page with the thread picked.
     fn copy_comment_link(&mut self, id: &str, cx: &mut Context<Self>) {
         if self.links.me.is_empty() { return }
         let url = fdl_core::app_url::Target::Doc { top: None, doc: self.links.me.clone(), block: None, comment: Some(id.to_string()) }.to_url();
@@ -955,7 +955,7 @@ impl Editor {
         self.toast_with(crate::design::Toast::new(ToastKind::Success, tr("链接已复制", "Link copied")), cx);
     }
 
-    /// A link's thread (`quietmd://…&comment=`): picked in the pane, or, solved, shown in 历史评论.
+    /// A link's thread (`qingyumd://…&comment=`): picked in the pane, or, solved, shown in 历史评论.
     pub fn show_comment_link(&mut self, id: &str, cx: &mut Context<Self>) -> bool {
         let Some(t) = self.core.doc.comments.iter().find(|t| t.id == id) else { return false };
         if t.solved.is_some() { self.cm.history = true; cx.notify(); return true }

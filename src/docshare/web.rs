@@ -1,11 +1,10 @@
 use super::{copy, share_divider, share_hint, share_secondary};
-use crate::{app::Workspace, design::{Button, ButtonSize, Dialog, Spinner, color, scrim, shadow}, qingyu::{QingYu, queue_share_update, share_request}, settings::{Page, tr}, shared_store::SharedStore};
+use crate::{app::Workspace, design::{Button, ButtonSize, Dialog, Field, Spinner, Switch, color, scrim, shadow}, input::{TextField, TextFieldEvent}, qingyu::{QingYu, queue_share_update, share_request}, settings::{Page, tr}, shared_store::SharedStore};
 use fdl_core::{model::Document, remote::qingyu::{api::ApiError, share::{self, Action, SavedNote, State}}};
 use gpui::{prelude::FluentBuilder, *};
 use std::{sync::{Arc, mpsc::{Receiver, TryRecvError}}, time::Duration};
 
-#[derive(Clone, Copy)]
-enum Confirm { Publish, Revoke }
+enum Confirm { Publish { importable: bool, author: Entity<TextField> }, Revoke }
 
 #[derive(Default)]
 pub(super) struct WebPanel {
@@ -63,6 +62,24 @@ fn message(error: &anyhow::Error) -> String {
 }
 
 impl Workspace {
+    fn ask_web_publish(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(panel) = &mut self.share_panel else { return };
+        let default = QingYu::view(cx).profile.as_ref().map(|p| p.share_author().to_owned()).unwrap_or_default();
+        let author = cx.new(|cx| {
+            let mut field = TextField::new(tr("留空则不署名", "Leave blank for no byline"), cx);
+            field.max_len = Some(80);
+            field.set_text(&default, cx);
+            field
+        });
+        cx.subscribe_in(&author, window, |w, _, event: &TextFieldEvent, _, cx| match event {
+            TextFieldEvent::Changed => cx.notify(),
+            TextFieldEvent::Cancel => w.cancel_web_confirmation(cx),
+            _ => {}
+        }).detach();
+        panel.web.confirm = Some(Confirm::Publish { importable: true, author });
+        cx.notify();
+    }
+
     pub(super) fn inspect_web_share(&mut self, window: &Window, cx: &mut Context<Self>) {
         self.request_web_share(Action::Inspect, window, cx);
     }
@@ -138,12 +155,12 @@ impl Workspace {
     fn confirm_web_share(&mut self, window: &Window, cx: &mut Context<Self>) {
         if !self.web_share_confirmation_open(cx) { return; }
         let Some(p) = &self.share_panel else { return };
-        let action = match p.web.confirm {
+        let action = match &p.web.confirm {
             Some(Confirm::Revoke) => { let Some(previous) = p.web.revoke_revision() else { return }; Action::Revoke(previous) }
-            Some(Confirm::Publish) => {
+            Some(Confirm::Publish { importable, author }) => {
                 let Some(editor) = &self.editor else { return };
                 let Some(note) = saved_note(&self.store, &p.id, &editor.read(cx).core.doc) else { return };
-                Action::Publish { note, previous: None }
+                Action::Publish { note, previous: None, importable: *importable, author: author.read(cx).text.trim().to_owned() }
             }
             None => return,
         };
@@ -152,9 +169,9 @@ impl Workspace {
 
     pub(crate) fn web_share_confirmation_open(&self, cx: &App) -> bool {
         self.share_open() && self.share_panel.as_ref().is_some_and(|p| {
-            p.tab == super::Tab::Web && match p.web.confirm {
+            p.tab == super::Tab::Web && match &p.web.confirm {
                 Some(Confirm::Revoke) => p.web.revoke_revision().is_some(),
-                Some(Confirm::Publish) => !p.web.busy && p.web.loaded.is_some(),
+                Some(Confirm::Publish { .. }) => !p.web.busy && p.web.loaded.is_some(),
                 None => false,
             }
                 && p.web.account.as_deref().is_some_and(|id| Some(id) == account(cx))
@@ -166,11 +183,12 @@ impl Workspace {
         cx.notify();
     }
 
-    pub(super) fn render_web_confirmation(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn render_web_confirmation(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         if !self.web_share_confirmation_open(cx) { return None; }
         let p = self.share_panel.as_ref()?;
-        let (title, detail, label) = match p.web.confirm? {
-            Confirm::Publish => (
+        let confirm = p.web.confirm.as_ref()?;
+        let (title, detail, label) = match confirm {
+            Confirm::Publish { .. } => (
                 crate::localized_format!("公开分享「{}」？", "Share “{}” publicly?", p.title),
                 tr("将公开整篇笔记和引用的附件，任何获得链接的人均可阅读。之后保存的修改会自动更新到同一网页，直至撤销分享。", "Anyone with the link can read the full note and its referenced attachments. Saved edits automatically update the same page until you revoke the link."),
                 tr("确认公开发布", "Publish publicly"),
@@ -187,9 +205,24 @@ impl Workspace {
                 .on_click(cx.listener(|w, _, _, cx| w.cancel_web_confirmation(cx))))
             .child(Button::primary("share-confirm-web").label(label)
                 .on_click(cx.listener(|w, _, window, cx| w.confirm_web_share(window, cx))));
-        let dialog = Dialog::alert("web-share-confirmation").title(title).description(detail)
-            .keys(&self.dialog_focus, move |_, cx| { let _ = workspace.update(cx, |w, cx| w.cancel_web_confirmation(cx)); }, None::<fn(&mut Window, &mut App)>)
-            .footer(footer);
+        let mut dialog = Dialog::alert("web-share-confirmation").title(title).description(detail)
+            .keys(&self.dialog_focus, move |_, cx| { let _ = workspace.update(cx, |w, cx| w.cancel_web_confirmation(cx)); }, None::<fn(&mut Window, &mut App)>);
+        if let Confirm::Publish { importable, author } = confirm {
+            let name = author.read(cx).text.trim();
+            let byline = if name.is_empty() { tr("此分享将不署名。", "This share will have no byline.").into() }
+                else { crate::localized_format!("将以「{}」署名。读者导入时会保留该署名。", "The byline will be “{}” and will be included in imported notes.", name) };
+            dialog = dialog.child(div().flex().flex_col().gap(px(6.))
+                .child(share_hint(tr("公开署名", "Public byline")))
+                .child(Field::new("share-author").focused(author.read(cx).is_focused(window)).child(div().flex_1().min_w_0().child(author.clone())))
+                .child(share_hint(byline))
+                .child(Button::ghost("share-allow-import").w_full().justify_between()
+                    .label(tr("允许他人导入", "Allow others to import")).child(Switch::new(*importable))
+                    .on_click(cx.listener(|w, _, _, cx| {
+                        if let Some(panel) = &mut w.share_panel && let Some(Confirm::Publish { importable, .. }) = &mut panel.web.confirm { *importable = !*importable; }
+                        cx.notify();
+                    }))));
+        }
+        let dialog = dialog.footer(footer);
         Some(deferred(scrim().child(dialog)).with_priority(3).into_any_element())
     }
 
@@ -237,9 +270,10 @@ impl Workspace {
         } else if state.active.is_none() {
             controls = controls.child(web_excerpt(&p.title, &p.excerpt))
                 .child(Button::primary("share-publish").sized(ButtonSize::Tool).w_full().label(tr("发布网页…", "Publish web page…"))
-                .on_click(cx.listener(|w, _, _, cx| { if let Some(p) = &mut w.share_panel { p.web.confirm = Some(Confirm::Publish); } cx.notify(); })));
+                .on_click(cx.listener(|w, _, window, cx| w.ask_web_publish(window, cx))));
         }
         if let Some(record) = &state.active {
+            controls = controls.child(share_hint(crate::localized_format!("{} 个赞 · 导入 {} 次", "{} likes · {} imports", record.likes, record.imports))).child(refresh());
             if state.complete {
                 let split = record.url.char_indices().rev().nth(19).map_or(0, |(i, _)| i);
                 let (prefix, suffix) = record.url.split_at(split);

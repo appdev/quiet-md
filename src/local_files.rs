@@ -5,6 +5,7 @@
 //! The library keeps an id for it, for 最近浏览 and so it opens as the same page.
 
 use fdl_core::vfs::PathExt as _;
+use fdl_core::app_url::is_link;
 use crate::app::Workspace;
 use crate::settings::tr;
 use crate::ui::ToastKind;
@@ -197,11 +198,11 @@ impl Workspace {
         cx.notify();
     }
 
-    /// A `quietmd://` link another program handed over (`quiet open`): what it names is
+    /// A `qingyumd://` link another program handed over (`quiet open`): what it names is
     /// shown here, or a toast says why not. Device links go to the sync sign-in flow.
     pub(crate) fn open_link(&mut self, url: &str, window: &mut Window, cx: &mut Context<Self>) {
         use fdl_core::app_url::Target;
-        if !url.contains("qingyu-link") && !url.contains("code=") { crate::logging::write(&format!("link {url}")); }
+        if !url.contains("qingyu-link") && !url.contains("code=") && !url.contains("share=") { crate::logging::write(&format!("link {url}")); }
         let missing = |w: &mut Self, msg: &str, cx: &mut Context<Self>| { w.show_toast_kind(ToastKind::Error, msg, cx); cx.notify(); };
         match Target::parse(url) {
             Err(e) => missing(self, &crate::localized_format!("无法打开链接：{}", "Could not open the link: {}", e), cx),
@@ -247,6 +248,12 @@ impl Workspace {
                     let _ = code;
                     self.show_toast_kind(ToastKind::Info, tr("这个码要用手机上的轻羽扫", "Scan this code with QingYu on your phone"), cx);
                 }
+            }
+            Ok(Target::ImportShare { share }) => {
+                #[cfg(not(target_family = "wasm"))]
+                self.begin_share_import(share, window, cx);
+                #[cfg(target_family = "wasm")]
+                let _ = share;
             }
             // The system brought the app forward to hand it over: that was all.
             Ok(Target::App) => {}
@@ -314,9 +321,6 @@ impl Workspace {
 
 }
 
-/// A `quietmd://` link (`fdl_core::app_url`), as the system hands it over.
-fn is_link(s: &str) -> bool { s.get(..fdl_core::app_url::SCHEME.len() + 3).is_some_and(|p| p.eq_ignore_ascii_case(&format!("{}://", fdl_core::app_url::SCHEME))) }
-
 /// Opening it would run something (an app, a script, an installer): a link
 /// in a note someone sent must not, so it only shows in the Finder.
 pub(crate) fn runs_program(p: &std::path::Path) -> bool {
@@ -333,7 +337,7 @@ pub(crate) fn runs_program(p: &std::path::Path) -> bool {
 }
 
 /// Files the system asked us to open (Finder's Open With, a double-click,
-/// the command line), and `quietmd://` links (`quiet open`), waiting for a main window.
+/// the command line), and `qingyumd://` links (`quiet open`), waiting for a main window.
 #[derive(Clone, Default)]
 pub struct Incoming(std::rc::Rc<std::cell::RefCell<(Vec<PathBuf>, Vec<String>)>>);
 
@@ -456,7 +460,7 @@ mod tests {
         assert!(q(&["/notes/a.md", "/notes/b.markdown"], &[]));
         assert!(!q(&[], &[]));
         assert!(!q(&["/notes/a.md", ""], &[]), "a folder goes to the main window");
-        assert!(!q(&["/notes/a.md"], &["quietmd://open?path=x"]));
+        assert!(!q(&["/notes/a.md"], &["qingyumd://open?path=x"]));
         assert!(!q(&["/notes/a.pdf"], &[]));
         let _ = std::fs::remove_dir_all(&dir);
     }

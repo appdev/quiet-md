@@ -531,8 +531,32 @@ impl SharedStore {
     }
     pub fn restore(&mut self, id: &str) -> Result<bool> {
         let mut sh = self.0.borrow_mut();
+        let active = sh.tops.folders.iter().filter_map(|r| r.store.as_ref())
+            .flat_map(Store::active_share_sources).map(str::to_owned).collect();
         let s = sh.tops.folders.iter_mut().filter_map(|r| r.store.as_mut()).find_map(|s| s.trashed(id).then_some(s)).ok_or_else(|| anyhow::anyhow!("回收站里没有这篇文档"))?;
-        s.restore(id)
+        s.restore_with_share_sources(id, &active)
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    pub fn local_share(&self, slug: &str) -> Result<Option<fdl_core::store::LocalShare>> {
+        let sh = self.0.borrow();
+        let mut found: Option<fdl_core::store::LocalShare> = None;
+        for store in sh.tops.folders.iter().filter_map(|r| r.store.as_ref()) {
+            if let Some(copy) = store.local_share(slug)? {
+                anyhow::ensure!(found.as_ref().is_none_or(|other| other.id == copy.id), "此分享在本地有多个关联副本");
+                found = Some(copy);
+            }
+        }
+        Ok(found)
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    pub fn install_share(&self, download: fdl_core::remote::qingyu::share_import::Download, parent: Option<&str>, local: Option<&fdl_core::store::LocalShare>, detached: bool) -> Result<String> {
+        if let Some(copy) = local {
+            self.on_res(&copy.id, |s| s.install_share(download, None, local, false))
+        } else {
+            self.put(parent, |s, folder| s.install_share(download, folder, None, detached))
+        }
     }
     /// The top-level folder whose 回收站 holds `id`.
     pub fn trash_top(&self, id: &str) -> Option<String> {

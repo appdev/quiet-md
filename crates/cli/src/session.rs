@@ -1316,7 +1316,9 @@ impl Session {
                     report.push(json!({ "path": self.entry_by_id(&made).map(|e| self.label(e)).unwrap_or(title), "action": "duplicated", "source": from }));
                 }
                 Pending::Untrash { top, id, title } => {
-                    self.lib(&top)?.restore(&id).map_err(|e| fail("not_found", format!("{title}: {e:#}")))?;
+                    let active = self.tops.folders.iter().filter_map(|r| r.store.as_ref())
+                        .flat_map(Store::active_share_sources).map(str::to_owned).collect();
+                    self.lib(&top)?.restore_with_share_sources(&id, &active).map_err(|e| fail("not_found", format!("{title}: {e:#}")))?;
                     self.refresh();
                     let path = self.entry_by_id(&id).map(|e| e.meta.rel.clone()).unwrap_or(title);
                     report.push(json!({ "path": path, "action": "restored from trash" }));

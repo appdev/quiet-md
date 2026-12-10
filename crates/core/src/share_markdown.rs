@@ -4,6 +4,19 @@ use std::path::Path;
 
 pub use fdl_document::share_markdown::references;
 
+/// The public layout is untrusted. Reuse the publisher's block filtering before
+/// letting the desktop renderer see a local path, reminder or private object.
+#[cfg(not(target_family = "wasm"))]
+pub(crate) fn import_document(markdown: &str, title: &str, author: &str, url: &str, resolve: &markdown::ShareLink<'_>) -> Document {
+    let parsed = fdl_document::share_markdown::parse(markdown, title);
+    let author: String = author.split_whitespace().collect::<Vec<_>>().join(" ");
+    let props = fdl_document::props::set("", "来源", &fdl_document::props::Value::Text(url.into()));
+    let props = if author.is_empty() { props } else { fdl_document::props::set(&props, "作者", &fdl_document::props::Value::Text(author)) };
+    let mut blocks = public_blocks(parsed.blocks, Path::new("."), resolve);
+    if blocks.is_empty() { blocks.push(Block::text("")); }
+    Document { title: RichText::plain(title), blocks, props: Some(props), ..Default::default() }
+}
+
 /// Add the visible content's richer layout. The resolver may only return links
 /// and attachments already approved for the visible Markdown.
 pub fn export_layout(doc: &Document, visible: String, library: &Path, resolve: &markdown::ShareLink<'_>, limit: usize) -> String {

@@ -12,5 +12,5 @@ Exec=quiet_md %U
 Icon=com.s1dashu.quietmd
 Terminal=false
 Categories=Office;TextEditor;
-MimeType=text/markdown;text/x-markdown;inode/directory;x-scheme-handler/quietmd;
+MimeType=text/markdown;text/x-markdown;inode/directory;x-scheme-handler/qingyumd;x-scheme-handler/quietmd;
 StartupWMClass=com.s1dashu.quietmd
