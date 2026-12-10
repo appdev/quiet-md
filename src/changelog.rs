@@ -21,7 +21,7 @@ const NOTES: &[(&str, &[(&str, &str)])] = &[
         ("数据库正式开放：从新建菜单、/ 菜单或 CSV 新建", "Databases are here: make one from the New menu, the / menu or a CSV file"),
         ("「…」菜单里新增专注模式、打字机模式和段落聚焦", "Focus Mode, Typewriter Mode and Paragraph Focus in the … menu"),
         ("「显示」› 放大 / 缩小只缩放正文，正文字号可以自定义", "View › Zoom In / Out scale the note's text only; Text size takes a custom size"),
-        ("命令行工具 quiet 和设置 › 连接 Agent，让 AI Agent 读写文档库", "The quiet command-line tool and Settings › Agent Connector let AI agents work in your library"),
+        ("命令行工具 qingyu 和设置 › 连接 Agent，让 AI Agent 读写文档库", "The qingyu command-line tool and Settings › Agent Connector let AI agents work in your library"),
         ("深色模式更清晰，可以在「显示」菜单里切换", "Clearer dark mode, switched from the View menu"),
         ("全新的菜单、按钮、滚动条和图标", "New menus, buttons, scrollbars and icons"),
         ("回收站可以设置几天后自动删除", "Choose how many days the Trash keeps deleted pages"),

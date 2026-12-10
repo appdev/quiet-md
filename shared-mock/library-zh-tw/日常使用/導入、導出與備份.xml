@@ -1,0 +1,28 @@
+<title>導入、導出與備份</title>
+<p>筆記不該被鎖在某個應用里。你可以就地編輯 Markdown 文件，導入 Markdown 或飛書 DocxXML，把頁面導出為 PDF 或 Markdown，還能像備份普通文件夾一樣備份你的文檔。</p>
+<h1>導入</h1><p>在“文件”菜單中選擇“導入為文檔…”，或按 <code>⌘ ⇧ I</code>，然後選擇一個或多個文件。每個文件都會成為一篇新文檔；導入完成後，會打開最後導入的那一篇。想直接導入到某個文件夾，就用那個文件夾的加號菜單（側欄里文件夾名旁邊，或者文件夾頁右上角），選 導入 ›，再選要導入的類型。</p>
+<table><colgroup><col width="220"/><col width="470"/></colgroup><thead><tr><th><p>格式</p></th><th><p>導入效果</p></th></tr></thead><tbody><tr><td><p>Markdown</p></td><td><p>仍以 Markdown 文件保存在文檔文件夾中。標題、列表、任務、代碼、引用、表格、鏈接和圖片都會變成可編輯的塊。</p></td></tr><tr><td><p>純文本</p></td><td><p>按導入器支持的 Markdown 語法導入文字。</p></td></tr><tr><td><p>飛書 DocxXML</p></td><td><p>保留支持的富文本、高亮塊、分欄、表格和行內對象。</p></td></tr></tbody></table>
+<ul><li>文件名會作為文檔標題。</li><li>Markdown 中以相對路徑或 file 鏈接引用的本地圖片，會被複製到文檔文件夾中。</li><li>文件無法讀取或格式不支持時，會提示導入失敗，已有的筆記不會被替換。</li></ul><callout emoji="📋" background-color="light-blue" border-color="blue"><p>也可以直接粘貼到已有頁面中。結構化內容會保留支持的格式，Markdown 文本會自動轉換。按 <code>⌘ ⇧ V</code> 粘貼為純文本。</p></callout>
+<h2>導入文件夾</h2><p>在“文件”菜單中選擇“導入文件夾…”。這個文件夾會連同子文件夾一起出現在側欄中，其中的 Markdown 和 DocxXML 文件按名稱順序變成文檔。隱藏文件夾和 <code>node_modules</code> 會被跳過，原文件夾不會有任何改動。</p>
+<h2>從其他應用導入</h2><p>在“文件”菜單或加號菜單的 導入 › 中選擇“從其他應用導入…”。窗口裡列出 Obsidian、思源筆記、Typora 和其他 Markdown 文件夾，還有在這台電腦上找到的庫，點一下就能導入，原來的文件保持不變。</p><ul><li><b>思源筆記：</b>選擇工作空間、筆記本文件夾或導出的 <code>.sy.zip</code> 文件，也可以把它們直接拖到文件夾頁或側欄的文件夾上。數據庫會變成數據表，字段、選項、關聯、匯總和各個視圖都帶過來；換了做法的地方列在導入報告里。</li><li><b>Obsidian：</b>可以“原位打開（推薦）”，和 Obsidian 共用同一份文件，詳見 <cite type="doc" href="../Markdown 文件/輕羽里的 Markdown.xml" file-type="docx">輕羽里的 Markdown</cite>；也可以“導入一份副本”。</li><li><b>Typora 和其他 Markdown 文件夾：</b>選擇放 Markdown 的文件夾，複製一份進來。</li></ul>
+<h2>從 CSV 新建數據庫</h2><p>在加號菜單里選 導入 › 從 CSV 新建數據庫…，選一個 CSV 或 TSV 文件，它會變成一個數據庫：第一行是字段名，每個字段的類型按內容自動判斷。數據庫的用法見 <cite type="doc" href="../數據庫/數據庫：記錄、字段與篩選.xml" file-type="docx">數據庫：記錄、字段與篩選</cite>。</p>
+<p>想在原位置編輯 Markdown 文件、不導入，見 <cite type="doc" href="../Markdown 文件/輕羽里的 Markdown.xml" file-type="docx">輕羽里的 Markdown</cite>。</p>
+<h1>導出</h1><p>打開文檔的“更多”菜單，或右鍵點擊側欄中的條目，選擇下載格式。</p><h2>PDF</h2><p>PDF 導出按 A4 紙張排版，保留文檔樣式、圖片和表格。適合分享只讀副本，或檢查打印效果。</p><h2>Markdown</h2><p>Markdown 導出的兩種方式，以及富文本排版怎樣寫進 Markdown，見 <cite type="doc" href="../Markdown 文件/輕羽里的 Markdown.xml" file-type="docx">輕羽里的 Markdown</cite>。</p><h2>打印</h2><p>在文檔菜單中選擇“打印”，會打開系統的打印對話框。可以在那裡選擇打印機，或存儲為 PDF。</p>
+<h1>文檔文件夾</h1><p>默認位置是 <code>~/Documents/Quiet Notes</code>（舊版本建的文檔庫仍在 <code>~/Documents/Quiet.md</code>）。在桌面端，打開 設置 › 存儲與同步 › 存儲 可以查看當前路徑和存儲用量。點擊“更改”可原地打開另一個文件夾，選擇窗口也可以新建文件夾。側欄顯示當前選中的筆記庫。</p><pre lang="plaintext" caption="~/Documents/Quiet Notes"><code>Quiet Notes/
+├── 工作/              側欄里的文件夾，在這裡也是文件夾
+│   ├── 周會.xml       每篇文檔一個文件，以標題命名
+│   └── 計劃.md        Markdown 文檔仍是 Markdown
+├── 想法.xml
+├── .assets/           圖片和附件（隱藏）
+└── .quiet/            輕羽自己的數據（隱藏）
+    ├── meta/          置頂、排序和日期，每台設備一個文件夾
+    ├── trash/         已刪除的文檔
+    ├── history/       每篇文檔的歷史版本
+    ├── themes/        自定義 CSS 主題
+    ├── .gitignore     不進 Git 的本機文件
+    └── preferences.json, shortcuts.json</code></pre>
+<p>文檔文件使用 DocxXML 格式，Markdown 文檔則保存為 Markdown。文檔之間的鏈接以相對路徑保存，所以複製整個文件夾後，鏈接依然有效。你可以用任何編輯器查看這些文件；要在應用外修改，請先退出輕羽。</p>
+<p>舊版本的文檔庫首次打開時，會遷移到這種佈局。如果它位於 iCloud 雲盤、Dropbox 等同步文件夾中，輕羽會先徵求你的同意，因為別的電腦上可能還在運行舊版本。舊佈局會在 <code>.quiet</code> 中保留 30 天。</p>
+<h2>保存與衝突</h2><ul><li><b>自動保存：</b>停頓片刻後自動寫入修改。替換文檔前，會先寫入一個臨時文件。</li><li><b>出錯一目瞭然：</b>保存失敗的文檔會一直標記為未保存。切換文檔或退出前，應用會詢問你如何處理。</li><li><b>元數據備份：</b><code>.quiet/meta/</code> 里的每個文件都留有一份 <code>.bak</code>，可用於恢復無法讀取的文件。</li><li><b>版本歷史：</b>在 ⋯ 菜單中打開“版本歷史”，文檔的歷史版本按時間倒序、按天分組列出。選中一個版本，筆記會在原位以只讀方式顯示它，新增或改寫的塊會著色標出；按 Esc 回到當前內容。你可以給版本命名以便日後查找，也可以恢復它或另存為副本。保留的份數在 設置 › 編輯 中設置。</li><li><b>多窗口：</b>同一應用進程中的窗口會共享修改。獨立運行的實例保存前，會把磁盤上的文檔和自己打開時的版本進行比對。有衝突的保存會被拒絕，不會覆蓋較新的內容；請先導出未保存的內容，再重新打開。</li></ul>
+<h2>備份</h2><p>備份時要包含整個文檔文件夾（包括隱藏文件夾），而不僅僅是文檔文件。只要“文稿”文件夾在時間機器的備份範圍內，它也會一並受到保護。如需手動歸檔，先退出輕羽，再運行：</p><pre lang="bash" caption="按日期命名的文檔備份"><code>cd ~/Documents &amp;&amp; tar -czf "輕羽-$(date +%F).tar.gz" "Quiet Notes"</code></pre><p>同步服務不能代替備份。不要在兩台電腦上同時編輯同一份同步的文檔：本地文件鎖無法協調不同的電腦。</p>
+<h2>遷移到另一台 Mac</h2><ol><li>在舊 Mac 上按 <code>⌘ Q</code> 退出輕羽。</li><li>把完整的文檔文件夾拷貝到新 Mac 的“文稿”文件夾中。</li><li>然後打開輕羽。這個文件夾包含你的文檔、目錄結構、主題和快捷鍵。</li></ol><callout emoji="🧩" background-color="light-purple" border-color="purple"><p>在訪達中放進這個文件夾的 Markdown 和 DocxXML 文件，也會顯示為文檔。用這種方式添加大量文件之前，請先做好備份。</p></callout><hr/><p>下一篇：<cite type="doc" href="個性化：主題與快捷鍵.xml" file-type="docx">個性化：主題與快捷鍵</cite>。</p>

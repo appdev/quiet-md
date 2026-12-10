@@ -26,11 +26,15 @@ Maintain the code, bundled guides, documentation and assets in this repository. 
 
 ## Before committing
 
+The checks come in three tiers (`scripts/check.py` picks what to run from the files changed since `origin/main`):
+
 ```sh
-scripts/check.sh        # release tests and clippy on all targets with zero warnings
+scripts/check.sh --dev [FILTER]   # while working: clippy, plus the tests whose names contain FILTER; seconds to a minute once warm
+scripts/check.sh                  # before pushing to main (the maintainer's pre-push hook runs it): clippy with zero warnings, tests and guide checks for what changed; one to two minutes
+scripts/check.sh --full           # before a release (CI runs it too): every test and both clippy passes in release, the web build, FDL_FUZZ_SEEDS=2000 random_edits
 ```
 
-After changes to the editing engine, run more random seeds with `FDL_FUZZ_SEEDS=2000 cargo test --release random_edits`.
+The first two build in the `quick` profile (Cargo.toml: the workspace at opt-level 1 and incremental, dependencies optimised) into `target/quick`. Only Markdown, `docs/` or `site/` changed: no Rust is built; only `cloud/`: its `npm test`. What the push tier leaves out (the release profile, clippy without `devtools`, Rust when no Rust changed) the nightly full CI covers; a red nightly is fixed first. After changes to the editing engine, run more random seeds with `FDL_FUZZ_SEEDS=2000 cargo test --profile quick -p fdl_core random_edits`.
 
 For refactors that only move code, compare before-and-after screenshots with `tools/harness/compare.py`. They must match pixel for pixel. See tools/harness/README.md.
 

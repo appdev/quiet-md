@@ -58,7 +58,7 @@ APPLESCRIPT
   [ -f "$mount/.DS_Store" ] || ok=1
   rm -rf "$mount/.fseventsd" "$mount/.Trashes"
   dev=$(df "$mount" | awk 'NR==2 {print $1}')
-  diskutil rename "$dev" "Quiet" >/dev/null || ok=1
+  diskutil rename "$dev" "QingYu" >/dev/null || ok=1
   mount=$(df "$dev" | awk 'NR==2 {for (i=9; i<=NF; i++) printf "%s%s", $i, (i<NF ? " " : "")}')
   sync
   hdiutil detach -quiet "$mount" || { sleep 2; hdiutil detach -quiet -force "$mount"; }
@@ -74,7 +74,7 @@ else
   # hdiutil now and then fails with "Resource busy" on CI runners; a retry gets through.
   for try in 1 2 3; do
     rm -f "$dmg"
-    hdiutil create -quiet -volname "Quiet" -srcfolder "$stage" -fs HFS+ -format ULMO "$dmg" && break
+    hdiutil create -quiet -volname "QingYu" -srcfolder "$stage" -fs HFS+ -format ULMO "$dmg" && break
     [ $try = 3 ] && exit 1; sleep 5
   done
 fi

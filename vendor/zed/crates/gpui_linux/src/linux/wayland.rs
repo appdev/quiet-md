@@ -38,5 +38,7 @@ pub(super) fn to_shape(style: CursorStyle) -> Shape {
         CursorStyle::DragLink => Shape::Alias,
         CursorStyle::DragCopy => Shape::Copy,
         CursorStyle::ContextualMenu => Shape::ContextMenu,
+        // hiding takes `wl_pointer.set_cursor` with no surface; the crosshair marks the point instead
+        CursorStyle::None => Shape::Crosshair,
     }
 }

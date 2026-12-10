@@ -12,7 +12,7 @@
 use crate::app::{View, Workspace};
 use crate::settings::{display_title, tr};
 use crate::theme::Theme;
-use gpui::{prelude::FluentBuilder, *};
+use gpui::*;
 use std::time::Duration;
 use web_time::Instant;
 
@@ -44,7 +44,7 @@ impl Workspace {
         match self.view {
             View::Folder => self.folder_current.clone().map(Place::Folder),
             View::Doc => self.current.clone().map(Place::Doc),
-            View::Default if crate::cloud::sync_first() => Some(Place::Home),
+            View::Default if cfg!(mobile) => Some(Place::Home),
             _ => None,
         }
     }
@@ -60,8 +60,7 @@ impl Workspace {
         parent.filter(|id| self.entries.iter().any(|e| &e.id == id && e.meta.folder.is_some())).map(Place::Folder)
     }
 
-    /// A top-level folder's page: the root, with the drawer's button where 「‹」 would be (iOS has no
-    /// page above them; `Place::Home` is only the page held while no folder is here yet).
+    /// A top-level folder's page is the root (single-workspace on mobile: its top-left button opens Settings).
     pub(crate) fn at_root(&self, p: &Place) -> bool {
         *p == Place::Home || matches!(p, Place::Folder(id) if crate::shared_store::top_of_row(id).is_some())
     }
@@ -121,25 +120,6 @@ impl Workspace {
         cx.notify();
     }
 
-    /// 「‹ 上一级」: the chevron on the drawer's icon column, the page it goes back to beside it.
-    pub(crate) fn back_button(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let target = self.back_target()?;
-        let name = self.nav_name(&target);
-        // Touch: a carried card held on it goes back a level (a folder's page only, never a document or the home page).
-        let up = match &target { Place::Folder(id) if crate::design::touch() => Some(id.clone()), _ => None };
-        let lit = up.as_ref().is_some_and(|id| self.up_lit(id));
-        // The bar starts at TOUCH_BUTTON_X: the 22pt chevron centred where a 44pt button's glyph is.
-        Some(div().id("phone-back").relative().flex_none().h(px(44.)).max_w(px(200.)).pl(px(crate::design::T.tool_h / 2. - 11.)).pr(px(8.))
-            .flex().items_center().gap(px(2.)).cursor_pointer().active(|s| s.opacity(0.5))
-            .when(lit, |d| d.rounded(px(crate::design::R)).bg(crate::design::color::accent()))
-            .when_some(up, |d, id| d.child(self.up_target(&id)))
-            .text_size(px(17.)).text_color(crate::design::color::foreground())
-            .child(crate::design::icon("chevron-left", 22., crate::design::color::foreground()).flex_none())
-            .child(div().min_w_0().truncate().child(crate::editor_ui::ui_text(name)))
-            .on_click(cx.listener(|w, _, window, cx| w.go_back(window, cx)))
-            .into_any_element())
-    }
-
     pub(crate) fn back_gesture(&mut self, ev: &BackGestureEvent, window: &mut Window, cx: &mut Context<Self>) {
         match ev.phase {
             BackGesturePhase::Started => {
@@ -179,6 +159,9 @@ impl Workspace {
     pub(crate) fn render_back_layer(&mut self, progress: f32, top: f32, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let target = self.back_target()?;
         let vw = f32::from(window.viewport_size().width);
+        // A phone's folder page draws its own status bar room, on the grouped ground.
+        let list = matches!(target, Place::Folder(_)) && self.phone_pages(window);
+        let (top, ground) = if list { (0., crate::design::mobile::tone::grouped()) } else { (top, Theme::bg_body()) };
         self.phone_nav.under = Some(target.clone());
         let page = match &target {
             Place::Folder(id) => {
@@ -187,7 +170,7 @@ impl Workspace {
                 self.folder_current = shown;
                 el
             }
-            Place::Home => self.render_cloud_home(window, cx),
+            Place::Home => self.render_empty(cx),
             // Another document can't be drawn without opening it: its title on a blank page.
             Place::Doc(_) => div().size_full().px(px(24.)).pt(px(64.)).text_size(px(28.)).font_weight(FontWeight::BOLD).text_color(Theme::text())
                 .child(crate::editor_ui::ui_text(self.nav_name(&target))).into_any_element(),
@@ -195,7 +178,7 @@ impl Workspace {
         self.phone_nav.under = None;
         let dim = 0.12 * (1. - progress);
         Some(div().absolute().top_0().bottom_0().w(px(vw)).left(px(-(1. - progress) * vw * PARALLAX)).pt(px(top))
-            .flex().bg(Theme::bg_body()).overflow_hidden().child(page)
+            .flex().bg(ground).overflow_hidden().child(page)
             .child(div().absolute().inset_0().bg(black().opacity(dim)))
             .into_any_element())
     }

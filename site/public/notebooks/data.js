@@ -4,6 +4,13 @@
 // and a page copied from an existing one.
 "use strict";
 
+function notebookPreview(id) {
+  const lang = document.documentElement.lang;
+  const suffix = id === "han-meimei" && lang === "zh-CN" ? "-zh"
+    : id === "han-meimei" && lang === "zh-Hant" ? "-zh-tw" : "";
+  return `/notebooks/${id}/home${suffix}.webp`;
+}
+
 const NOTEBOOKS = window.NOTEBOOKS = {
   "han-meimei": {
     name: "Han Meimei",

@@ -1,10 +1,10 @@
 #!/bin/sh
 # An evaluation library at $1 (a folder that does not exist yet): the
 # guides library plus meeting notes, a plan, a proposal, a weekly report and
-# a 数据库, made with `quiet` itself (QUIET_BIN, default target/release/quiet).
+# a 数据库, made with `qingyu` itself (QUIET_BIN, default target/release/qingyu).
 set -e
 cd "$(dirname "$0")/../.."
-Q=${QUIET_BIN:-$PWD/target/release/quiet}
+Q=${QUIET_BIN:-$PWD/target/release/qingyu}
 out=$1
 [ -n "$out" ] && [ ! -e "$out" ] || { echo "usage: $0 <new folder>" >&2; exit 2; }
 cp -R shared-mock/library "$out"

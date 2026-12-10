@@ -1,0 +1,4 @@
+"CFBundleName" = "輕羽";
+"CFBundleDisplayName" = "輕羽";
+"NSDocumentsFolderUsageDescription" = "輕羽將筆記儲存在文件中的 Quiet Notes 資料夾。";
+"NSLocalNetworkUsageDescription" = "設定筆記同步後，輕羽會連線至區域網路中的 S3 服務。";

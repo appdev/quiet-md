@@ -1,0 +1,9 @@
+[Unit]
+Description=Collect QingYu's Cloudflare statistics daily
+
+[Timer]
+OnCalendar=*-*-* 01:30:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target

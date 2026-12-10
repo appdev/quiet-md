@@ -8,7 +8,7 @@ use windows::{
         ViewManagement::{UIColorType, UISettings},
     },
     Win32::{
-        Foundation::*, Graphics::Dwm::*, System::LibraryLoader::LoadLibraryA,
+        Foundation::*, Graphics::Dwm::*, Graphics::Gdi::*, System::LibraryLoader::LoadLibraryA,
         UI::WindowsAndMessaging::*,
     },
     core::{BOOL, PCSTR},
@@ -100,7 +100,14 @@ pub(crate) fn load_cursor(style: CursorStyle) -> Option<HCURSOR> {
     static SIZENWSE: OnceLock<SafeCursor> = OnceLock::new();
     static SIZENESW: OnceLock<SafeCursor> = OnceLock::new();
     static NO: OnceLock<SafeCursor> = OnceLock::new();
+    static GRAB: OnceLock<SafeCursor> = OnceLock::new();
+    static GRABBING: OnceLock<SafeCursor> = OnceLock::new();
     let (lock, name) = match style {
+        // hidden: the element draws its own pointer (`SetCursor(NULL)`)
+        CursorStyle::None => return None,
+        // Windows has no grab cursors: drawn from our own pictures, at the system cursor size
+        CursorStyle::OpenHand => return Some(**GRAB.get_or_init(|| svg_cursor(include_bytes!("cursors/grab.svg")).into())),
+        CursorStyle::ClosedHand => return Some(**GRABBING.get_or_init(|| svg_cursor(include_bytes!("cursors/grabbing.svg")).into())),
         CursorStyle::IBeam | CursorStyle::IBeamCursorForVerticalLayout => (&IBEAM, IDC_IBEAM),
         CursorStyle::Crosshair => (&CROSS, IDC_CROSS),
         CursorStyle::PointingHand | CursorStyle::DragLink => (&HAND, IDC_HAND),
@@ -128,6 +135,52 @@ pub(crate) fn load_cursor(style: CursorStyle) -> Option<HCURSOR> {
             .into()
         })),
     )
+}
+
+/// A cursor from a 32-unit SVG with its hotspot at the middle, rendered at the system cursor
+/// size (`SM_CXCURSOR`, which follows the display scale), as a 32-bit cursor with straight alpha.
+/// The arrow if it can't be made.
+fn svg_cursor(svg: &[u8]) -> HCURSOR {
+    let arrow = || unsafe { HCURSOR(LoadImageW(None, IDC_ARROW, IMAGE_CURSOR, 0, 0, LR_DEFAULTSIZE | LR_SHARED).map(|h| h.0).unwrap_or_default()) };
+    let size = unsafe { GetSystemMetrics(SM_CXCURSOR) }.clamp(32, 256) as u32;
+    let Ok(tree) = resvg::usvg::Tree::from_data(svg, &resvg::usvg::Options::default()) else { return arrow() };
+    let Some(mut pixmap) = resvg::tiny_skia::Pixmap::new(size, size) else { return arrow() };
+    let k = size as f32 / tree.size().width();
+    resvg::render(&tree, resvg::tiny_skia::Transform::from_scale(k, k), &mut pixmap.as_mut());
+    // premultiplied RGBA to straight BGRA
+    let mut bgra = Vec::with_capacity((size * size * 4) as usize);
+    for p in pixmap.pixels() {
+        let c = p.demultiply();
+        bgra.extend_from_slice(&[c.blue(), c.green(), c.red(), c.alpha()]);
+    }
+    unsafe {
+        let info = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: size as i32,
+                biHeight: -(size as i32),
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mut bits: *mut std::ffi::c_void = std::ptr::null_mut();
+        let dc = GetDC(None);
+        let color = CreateDIBSection(Some(dc), &info, DIB_RGB_COLORS, &mut bits, None, 0);
+        ReleaseDC(None, dc);
+        let Ok(color) = color else { return arrow() };
+        if bits.is_null() { let _ = DeleteObject(color.into()); return arrow() }
+        std::ptr::copy_nonoverlapping(bgra.as_ptr(), bits as *mut u8, bgra.len());
+        // the alpha decides; the mask is all zeros
+        let mask = CreateBitmap(size as i32, size as i32, 1, 1, None);
+        let icon = ICONINFO { fIcon: false.into(), xHotspot: size / 2, yHotspot: size / 2, hbmMask: mask, hbmColor: color };
+        let cursor = CreateIconIndirect(&icon);
+        let _ = DeleteObject(color.into());
+        let _ = DeleteObject(mask.into());
+        cursor.map(|c| HCURSOR(c.0)).unwrap_or_else(|_| arrow())
+    }
 }
 
 /// This function is used to configure the dark mode for the window built-in title bar.

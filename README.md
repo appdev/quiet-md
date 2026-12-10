@@ -1,4 +1,4 @@
-<h1 align="center">Quiet</h1>
+<h1 align="center">QingYu</h1>
 
 <p align="center">
   <b>Fast, quiet notes that live on your computer.</b><br>
@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/s1dashu/quiet-md/releases/latest"><img src="https://img.shields.io/github/v/release/s1dashu/quiet-md?label=release&color=2f6feb" alt="Latest release"></a>
+  <a href="https://github.com/appdev/QingYu/releases/latest"><img src="https://img.shields.io/github/v/release/appdev/QingYu?label=release&color=2f6feb" alt="Latest release"></a>
   <a href="https://github.com/s1dashu/quiet-md/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/s1dashu/quiet-md/ci.yml?branch=main&event=schedule&label=CI" alt="CI status"></a>
   <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-lightgrey" alt="macOS, Windows and Linux">
   <img src="https://img.shields.io/badge/built%20with-Rust%20%2B%20GPUI-dea584?logo=rust" alt="Built with Rust and GPUI">
@@ -19,15 +19,15 @@
 </p>
 
 <p align="center">
-  <a href="https://download.quiet.md/latest/quiet-md-macos-arm64.dmg"><img src="docs/images/download-macos.svg" height="56" alt="Download for macOS"></a>
+  <a href="https://qynotes.com/#download"><img src="docs/images/download-macos.svg" height="56" alt="Download for macOS"></a>
   &nbsp;
-  <a href="https://download.quiet.md/latest/quiet-md-windows-x64-setup.exe"><img src="docs/images/download-windows.svg" height="56" alt="Download for Windows"></a>
+  <a href="https://qynotes.com/#download"><img src="docs/images/download-windows.svg" height="56" alt="Download for Windows"></a>
   &nbsp;
-  <a href="https://download.quiet.md/latest/quiet-md-x86_64.AppImage"><img src="docs/images/download-linux.svg" height="56" alt="Download for Linux"></a>
+  <a href="https://qynotes.com/#download"><img src="docs/images/download-linux.svg" height="56" alt="Download for Linux"></a>
 </p>
 
 <p align="center">
-  <a href="https://quiet.md/?lang=en"><b>Website</b></a> ·
+  <a href="https://qynotes.com/en/"><b>Website</b></a> ·
   <a href="#download"><b>Download</b></a> ·
   <a href="#features">Features</a> ·
   <a href="#performance">Performance</a> ·
@@ -35,15 +35,17 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/readme-home.webp" width="100%" alt="Quiet on a pixel-art meadow: the sidebar lists folders, and the top-level folder's page shows each folder as a stack of note cards with pictures.">
+  <img src="docs/images/readme-home.webp" width="100%" alt="QingYu on a pixel-art meadow: the sidebar lists folders, and the top-level folder's page shows each folder as a stack of note cards with pictures.">
 </p>
 
 > [!NOTE]
-> Quiet is in **beta** and changing quickly. If you hit a bug or have an idea, please [open an issue](https://github.com/s1dashu/quiet-md/issues). For now we prefer issues over pull requests: our bandwidth for reviewing PRs is limited.
+> QingYu is in **beta** and changing quickly. If you hit a bug or have an idea, please [open an issue](https://github.com/s1dashu/quiet-md/issues). For now we prefer issues over pull requests: our bandwidth for reviewing PRs is limited.
 
-## Why Quiet
+## Why QingYu
 
-**📁 Your notes are just files.** No account, no cloud, and nothing goes over the network by default, apart from the optional update check, anonymous daily usage counts from the app and the `quiet` command line tool (only counts such as how often the app was opened; turn them off in Settings › Network & Privacy › Anonymous usage statistics), and font downloads you cause: the handwriting font for Chinese, Japanese and Korean the first time a whiteboard needs it, and a downloadable document font when you pick one. Every folder in the sidebar is a real folder on your disk, and every note is a file named after its title: `.md` for Markdown, `.xml` for rich documents. Sync them with iCloud, Git or anything you like. If you ever stop using Quiet, your files stay right where they are.
+**📁 Your notes are just files.** No account, no cloud, and nothing goes over the network by default, apart from the optional update check, anonymous daily usage counts from the app and the `qingyu` command line tool (only counts such as how often the app was opened; turn them off in Settings › Network & Privacy › Anonymous usage statistics), and font downloads you cause: the handwriting font for Chinese, Japanese and Korean the first time a whiteboard needs it, and a downloadable document font when you pick one. Every folder in the sidebar is a real folder on your disk, and every note is a file named after its title: `.md` for Markdown, `.xml` for rich documents. Sync them with iCloud, Git or anything you like. If you ever stop using QingYu, your files stay right where they are.
+
+The desktop app and CLI send anonymous daily counts to QingYu's TelemetryDeck app. Each report includes the UTC date, app version, platform, architecture and a hash of the random installation ID. The CLI also includes counts by command name and the number of failed runs.
 
 **⚡ Native, and fast.** The whole interface is drawn on the GPU by Rust and [GPUI](https://www.gpui.rs/). No Electron, no WebView. In a one-million-character note, typing takes about 5 ms a frame, and a 120 Hz display allows 8.3.
 
@@ -54,7 +56,7 @@
 ### Write
 
 <p align="center">
-  <img src="docs/images/readme-write.webp" width="100%" alt="A long note open in Quiet, with headings, inline math and a table of ion concentrations.">
+  <img src="docs/images/readme-write.webp" width="100%" alt="A long note open in QingYu, with headings, inline math and a table of ion concentrations.">
 </p>
 
 Headings, lists, to-dos, quotes, callouts, columns, tables with merged cells, code with syntax highlighting, LaTeX math, images, files and covers. Markdown shortcuts work as you type, and the `/` menu has everything else. Mention another note to link it; the other note lists its backlinks. Databases keep records with select, date, number, formula, lookup and link fields, in views you filter, sort and group; each cell of a Notes column is a real note. The … menu has Focus Mode and Typewriter Mode, ⌘⇧F turns on Paragraph Focus, and View › Zoom In enlarges the text alone.
@@ -62,14 +64,14 @@ Headings, lists, to-dos, quotes, callouts, columns, tables with merged cells, co
 ### Draw
 
 <p align="center">
-  <img src="docs/images/readme-board.webp" width="100%" alt="A board in Quiet: pictures and maps laid out with handwritten labels, boxes and connecting arrows.">
+  <img src="docs/images/readme-board.webp" width="100%" alt="A board in QingYu: pictures and maps laid out with handwritten labels, boxes and connecting arrows.">
 </p>
 
 Boards are a whiteboard ported from Excalidraw: shapes, arrows that stay attached, freehand, text, sticky notes, frames and pictures. Put one inside a note, or keep it as an `.excalidraw` file that excalidraw.com opens. Zoom with a trackpad pinch; a board with 10,000 shapes stays smooth.
 
 ### Organize in real folders
 
-The sidebar groups your top-level folders. Open one and its page shows subfolders as stacks of their pages, and the list view sorts by any column. Add any folder on your computer with **Add Folder** and it is used where it is. Hold a note over a folder and it opens for you; folders go inside folders, pages and folders move between top-level folders, and every move can be undone. Pin notes to the top of the sidebar, search every title and line from the search icon or `⌘ J`, and find and replace within a note, with regular expressions if you like. Deleted notes wait in the Trash for as many days as you choose. A Markdown file opened on its own is edited in its own window, right where it is.
+The desktop sidebar shows one note library at a time. Switch to another folder in **Settings → Storage & Sync → Storage**. QingYu opens its files where they are. Folder pages show subfolders as stacks of their pages, and the list view sorts by any column. Hold a note over a folder to open it while dragging. Notes and folders can be moved within the library, and every move can be undone. Pin notes to the top of the sidebar, search every title and line from the search icon or `⌘ J`, and find and replace within a note, with regular expressions if you like. Deleted notes wait in the Trash for as many days as you choose. A Markdown file opened on its own is edited in its own window, right where it is.
 
 ### Bring your notes
 
@@ -77,9 +79,9 @@ Import from Another App… (in the File menu) finds your Obsidian, Logseq, iA Wr
 
 ### Work with agents
 
-The `quiet` command line tool lets an AI agent (Claude Code, Codex and others) read, search and edit the same library you write in. It finds blocks by outline, edits through the same engine as the app, rewrites links when notes move, adds rows to databases and draws on boards, and refuses to overwrite what you changed since it read. A note you have open takes in the agent's edit as it lands, every save keeps the previous text as a version, and `quiet run` takes a whole JavaScript script as one change that is written in full or not at all. Settings › Agent gives your agent one line to paste and, on macOS, installs the command. The [Quiet agent skill](#use-with-ai-agents) teaches Claude Code, Codex and other agents to reach for `quiet` whenever you ask about your notes. `quiet` counts which of its commands run each day, under a random id and never with your notes, and sends the counts once a day; `quiet telemetry off`, `DO_NOT_TRACK=1` or turning off Settings › Network & Privacy › Anonymous usage statistics stops it.
+The `qingyu` command line tool lets an AI agent (Claude Code, Codex and others) read, search and edit the same library you write in. It finds blocks by outline, edits through the same engine as the app, rewrites links when notes move, adds rows to databases and draws on boards, and refuses to overwrite what you changed since it read. A note you have open takes in the agent's edit as it lands, every save keeps the previous text as a version, and `qingyu run` takes a whole JavaScript script as one change that is written in full or not at all. Settings › Agent gives your agent one line to paste and, on macOS, installs the command. The [QingYu agent skill](#use-with-ai-agents) teaches Claude Code, Codex and other agents to reach for `qingyu` whenever you ask about your notes. `qingyu` counts which of its commands run each day, under a random id and never with your notes, and sends the counts once a day; `qingyu telemetry off`, `DO_NOT_TRACK=1` or turning off Settings › Network & Privacy › Anonymous usage statistics stops it.
 
-`quiet` ships inside the app. On macOS, put it on your PATH with `ln -s /Applications/Quiet.app/Contents/MacOS/quiet /usr/local/bin/quiet`; on Windows it sits beside `quiet_md.exe` in the install folder. See [docs/design/CLI.md](docs/design/CLI.md).
+`qingyu` ships inside the app. On macOS, put it on your PATH with `ln -s /Applications/Quiet.app/Contents/MacOS/qingyu /usr/local/bin/qingyu`; on Windows it sits beside `quiet_md.exe` in the install folder. See [docs/design/CLI.md](docs/design/CLI.md).
 
 ### And more
 
@@ -88,7 +90,7 @@ The `quiet` command line tool lets an AI agent (Claude Code, Codex and others) r
 - **Your look**: four built-in styles — Craft, Feishu, Notion and Obsidian — each with a dark look worked out from its colours, or your own CSS ([docs/THEMES.md](docs/THEMES.md)). Choose the interface and document fonts.
 - **Your keys**: press `⌘ /` to see every shortcut, and rebind or clear any of them. On Windows and Linux, Ctrl stands in for ⌘ and Alt for ⌥.
 - **Your language**: English, Simplified Chinese, Traditional Chinese, Japanese, Korean, Spanish, French, Arabic and Turkish. Arabic text joins its letters and runs right to left.
-- **Housekeeping**: Each folder’s ⋯ in Settings › Sync finds images and files no note uses any more and moves them out once you confirm.
+- **Housekeeping**: Each folder’s ⋯ in Settings › Storage & Sync finds images and files no note uses any more and moves them out once you confirm.
 - **Updates**: new versions install from inside the app after their signature is verified. Automatic checks can be turned off.
 
 ## Roadmap
@@ -96,11 +98,11 @@ The `quiet` command line tool lets an AI agent (Claude Code, Codex and others) r
 - [x] Rich documents: headings, lists, callouts, tables, columns, code, math, images and files
 - [x] Markdown files, opened and edited in place
 - [x] Boards: hand-drawn diagrams and sketches, inside notes or on their own
-- [x] Open any folder in place, side by side in the sidebar
+- [x] Open a local folder in place as the note library
 - [x] Import from Obsidian, Logseq, SiYuan (its databases as data tables), Typora, iA Writer and any Markdown folder
 - [x] Writing modes: focus, typewriter and paragraph focus
 - [x] Themes, dark mode and nine languages
-- [x] A `quiet` CLI and skill for AI agents
+- [x] A `qingyu` CLI and skill for AI agents
 - [ ] Databases (in progress)
 - [ ] Mermaid diagrams (in progress)
 - [ ] Mobile support: iPhone, iPad and Android (in progress)
@@ -111,33 +113,33 @@ The `quiet` command line tool lets an AI agent (Claude Code, Codex and others) r
 ## Download
 
 <p align="center">
-  <a href="https://download.quiet.md/latest/quiet-md-macos-arm64.dmg"><img src="docs/images/download-macos.svg" height="56" alt="Download for macOS"></a>
+  <a href="https://qynotes.com/#download"><img src="docs/images/download-macos.svg" height="56" alt="Download for macOS"></a>
   &nbsp;
-  <a href="https://download.quiet.md/latest/quiet-md-windows-x64-setup.exe"><img src="docs/images/download-windows.svg" height="56" alt="Download for Windows"></a>
+  <a href="https://qynotes.com/#download"><img src="docs/images/download-windows.svg" height="56" alt="Download for Windows"></a>
   &nbsp;
-  <a href="https://download.quiet.md/latest/quiet-md-x86_64.AppImage"><img src="docs/images/download-linux.svg" height="56" alt="Download for Linux"></a>
+  <a href="https://qynotes.com/#download"><img src="docs/images/download-linux.svg" height="56" alt="Download for Linux"></a>
 </p>
 
 | Platform | Package | Requirements |
 |---|---|---|
-| **macOS** (Apple Silicon) | [quiet-md-macos-arm64.dmg](https://download.quiet.md/latest/quiet-md-macos-arm64.dmg) | macOS 13 or later |
-| **Windows** (x64) | [quiet-md-windows-x64-setup.exe](https://download.quiet.md/latest/quiet-md-windows-x64-setup.exe) | Windows 10 version 1809 or later |
-| **Linux** (x86_64, experimental) | [quiet-md-x86_64.AppImage](https://download.quiet.md/latest/quiet-md-x86_64.AppImage) | glibc 2.35 or later (Ubuntu 22.04 and newer) |
-| **macOS** (Intel) | [quiet-md-macos-x86_64.dmg](https://download.quiet.md/latest/quiet-md-macos-x86_64.dmg) | macOS 13 or later |
+| **macOS** (Apple Silicon) | [quiet-md-macos-arm64.dmg](https://qynotes.com/#download) | macOS 13 or later |
+| **Windows** (x64) | [quiet-md-windows-x64-setup.exe](https://qynotes.com/#download) | Windows 10 version 1809 or later |
+| **Linux** (x86_64, experimental) | [quiet-md-x86_64.AppImage](https://qynotes.com/#download) | glibc 2.35 or later (Ubuntu 22.04 and newer) |
+| **macOS** (Intel) | [quiet-md-macos-x86_64.dmg](https://qynotes.com/#download) | macOS 13 or later |
 
-- **macOS**: open the `.dmg` and drag Quiet onto the Applications shortcut beside it, then open it from Applications. The app and the disk image are signed and notarized by Apple. The `.zip` on the Releases page holds the same app; it is what in-app updates download. Or install it with Homebrew: `brew install --cask quiet-md` (this also puts `quiet` on your PATH).
+- **macOS**: open the `.dmg` and drag QingYu onto the Applications shortcut beside it, then open it from Applications. The app and the disk image are signed and notarized by Apple. The `.zip` on the Releases page holds the same app; it is what in-app updates download. Or install it with Homebrew: `brew install --cask quiet-md` (this also puts `qingyu` on your PATH).
 - **Windows**: run the installer. By default it installs for the current user only, and uninstalling never deletes your notes. If SmartScreen appears on first launch, click **More info → Run anyway**.
 - **Linux** (experimental): `chmod +x quiet-md-*.AppImage` and run it; without FUSE, add `--appimage-extract-and-run`. AppImage 0.1.10 and later support in-app updates; older Linux versions need a one-time manual install. Interactive testing so far covers Omarchy on Wayland; see the [Linux notes](CONTRIBUTING.md#linux-experimental).
 
-You can also download from [quiet.md](https://quiet.md/?lang=en). Every release and its SHA-256 checksums are on [GitHub Releases](https://github.com/s1dashu/quiet-md/releases).
+You can also download from [quiet.md](https://qynotes.com/en/). Every release and its SHA-256 checksums are on [GitHub Releases](https://github.com/appdev/QingYu/releases).
 
-On first launch, Quiet opens straight into a **Quiet Notes** folder in your Documents (or the `Quiet.md` folder an earlier version made there) with a **Getting started** guide — a ten-minute tour of the main features. Existing notes are never overwritten. Add other folders or bring notes from other apps whenever you like, from the File menu.
+On first launch, QingYu opens straight into a **Quiet Notes** folder in your Documents (or the `Quiet.md` folder an earlier version made there) with a **Getting started** guide — a ten-minute tour of the main features. Existing notes are never overwritten. Add other folders or bring notes from other apps whenever you like, from the File menu.
 
 ## Use with AI agents
 
-> **Requires Quiet 0.2.0 or later.** The Agent settings page and the `quiet` commands the skill relies on arrive in 0.2.0; earlier versions may not have `quiet` at all. If `quiet` isn't found, a command is unknown, or Settings has no Agent, update to the latest Quiet from [quiet.md](https://quiet.md).
+> **Requires QingYu 0.2.0 or later.** The Agent settings page and the `qingyu` commands the skill relies on arrive in 0.2.0; earlier versions may not have `qingyu` at all. If `qingyu` isn't found, a command is unknown, or Settings has no Agent, update to the latest QingYu from [quiet.md](https://qynotes.com).
 
-Two pieces: the `quiet` command line tool, which ships inside the Quiet app, and the agent skill in [`skills/quiet-md`](skills/quiet-md/SKILL.md), which teaches the agent to use it.
+Two pieces: the `qingyu` command line tool, which ships inside the QingYu app, and the agent skill in [`skills/quiet-md`](skills/quiet-md/SKILL.md), which teaches the agent to use it.
 
 1. **Install the skill** with the [skills](https://github.com/vercel-labs/skills) CLI (needs Node.js):
 
@@ -145,11 +147,15 @@ Two pieces: the `quiet` command line tool, which ships inside the Quiet app, and
    npx skills add s1dashu/quiet-md -g -y -a claude-code   # or -a codex, …; leave out -a to choose
    ```
 
-2. **Put `quiet` on your PATH.** macOS: Settings › Agent › Install Command (设置 › Agent › 安装命令行工具; called Agent Connector in 0.2.0) in Quiet (it links `quiet` into `~/.local/bin`), or `ln -sf /Applications/Quiet.app/Contents/MacOS/quiet ~/.local/bin/quiet`; `brew install --cask quiet-md` links it for you. Windows: the installer adds it to your PATH (open a new terminal). Linux: `bin/quiet` in the `.tar.gz`, or a link named `quiet` to the AppImage.
+2. **Put `qingyu` on your PATH.** macOS: Settings › Agent › Install Command (设置 › Agent › 安装命令行工具) links `qingyu` into `~/.local/bin`. You can also use `ln -sf /Applications/Quiet.app/Contents/MacOS/qingyu ~/.local/bin/qingyu`. Windows: the installer adds it to your PATH (open a new terminal). Linux: `bin/qingyu` in the `.tar.gz`, or a link named `qingyu` to the AppImage.
 
-3. **Check:** `quiet ls` lists the folders Quiet has open.
+3. **Check:** `qingyu ls` lists the folders QingYu has open.
 
-An agent can do all of this for you. Tell it: *Install the Quiet skill and CLI by following https://github.com/s1dashu/quiet-md/blob/main/docs/AGENT_INSTALL.md*. That page gives each agent (Claude Code, Codex, others) the exact commands.
+An agent can do all of this for you. Tell it: *Install the QingYu skill and CLI by following https://github.com/s1dashu/quiet-md/blob/main/docs/AGENT_INSTALL.md*. That page gives each agent (Claude Code, Codex, others) the exact commands.
+
+## Sync with custom S3
+
+Open **Settings › Storage & Sync › Custom S3 Server** and enter your S3-compatible endpoint, bucket, region, prefix and access keys. Connect, then set an encryption key for a new vault or unlock an existing vault with its key. Bind the local note library to sync Markdown notes and images. Use the same prefix and encryption key on other devices.
 
 ## Performance
 
@@ -173,7 +179,7 @@ A 120 Hz display gives each frame 8.3 ms. Even at P95 on a million-character doc
 
 ## Contributors
 
-Thanks to everyone who has helped build Quiet. Issues are welcome; for now we prefer them over pull requests. Building, testing and code conventions are in [CONTRIBUTING.md](CONTRIBUTING.md).
+Thanks to everyone who has helped build QingYu. Issues are welcome; for now we prefer them over pull requests. Building, testing and code conventions are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 [![Contributors](https://raw.githubusercontent.com/s1dashu/quiet-md/contributors-assets/docs/images/contributors.svg?v=1)](https://github.com/s1dashu/quiet-md/graphs/contributors)
 
@@ -185,17 +191,18 @@ WeChat users can scan the code below to join our user group. A Discord server is
 
 ## Recent updates
 
-- **0.2.4** (Dec 8): tabs and split panes, comments, spell checking, a document info row, Markdown properties and a masonry view for pictures; a first sync several times faster, sign-in by email code or Apple, and many sync fixes.
+- **0.2.4** (Dec 9): tabs and split panes, comments, spell checking, a document info row, Markdown properties and a masonry view for pictures; a first sync several times faster, sign-in by email code or Apple, and many sync fixes.
   - **Tabs and split panes**: ⌘T opens a tab, ⌘W closes it, ⇧⌘T reopens one; drag a tab or a sidebar page to a pane's edge to split side by side or stacked; ⌘-click or middle-click opens a tab behind. The page header's + opens the New menu, and Typewriter mode moves to ⌃⌘T.
   - **Comments**: on text, a block or the whole page (⌘⌥M), in a column beside the text; reply, react, @-mention and resolve; a folder's Comments lists them all. Markdown files stay as written, and comments sync.
   - **Sync**: 1,000 notes go up in about 20 s instead of 70 and come down in about 10; sign in with an emailed code or with Apple; Manage Storage frees cloud space; works behind PAC and SOCKS proxies (Settings › Network & Privacy › Proxy); pictures and PDFs anywhere in a folder, empty folders and renamed top-level folders sync.
   - **Writing**: spelling and grammar checking with the system's checker; a row under the title with when a note was created and modified; front matter as a properties panel; Markdown reference links (#598).
   - **Folders and tables**: a masonry view for folders of pictures; turn off Wrap lines per table column or data table field; cells copied from WPS or Excel paste as a table; SiYuan databases import as data tables.
   - **Also**: adding a code project no longer asks first; a green update button in the header; Copy Path in the document menu; fixes for Windows attachments (#596) and right-to-left titles (#597).
+  - **Android (beta)**: a signed arm64 APK to download from the release page for the first time; it syncs with the same account.
 - **0.2.3** (Dec 5): fixes signing in to sync with Google on the desktop, which failed in 0.2.2.
 - **0.2.2** (Dec 5): Sync across devices (beta), Vim mode, pinyin search, justified text and first-line indent, a sort of its own for each folder, full keyboard control, and Mermaid diagrams are back; almost no CPU at rest; Markdown files and Obsidian vaults kept far more faithfully.
 - **0.2.1** (Dec 1): the app is now called Quiet, large libraries use far less memory and feel smoother, and many fixes for what people reported after 0.2.0.
-- **0.2.0** (Nov 28): folders became the top level, with no separate Home; one design system after shadcn/ui; databases for everyone; Focus, Typewriter and Paragraph Focus writing modes; the `quiet` command line for AI agents; clearer dark mode; libraries upgrade to FORMAT 6.
+- **0.2.0** (Nov 28): folders became the top level, with no separate Home; one design system after shadcn/ui; databases for everyone; Focus, Typewriter and Paragraph Focus writing modes; the `qingyu` command line for AI agents; clearer dark mode; libraries upgrade to FORMAT 6.
 - **0.1.14** (Nov 22): regular-expression find and replace; Obsidian `[[wikilinks]]` open their note; Turkish and right-to-left Arabic interfaces; choose interface and document fonts; clean up unused images and files; faster search and bulk delete in large libraries.
 - **0.1.13** (Nov 17): boards, a whiteboard ported from Excalidraw, inside a note or as a `.excalidraw` file; version history for every note; French and Arabic interfaces; Copy as Markdown; pasted web images are saved into the library.
 - **0.1.12** (Nov 14): drag files from Finder straight into sidebar folders; squircle Home cards; Open in Finder; a minimum window width that keeps room for the note.
@@ -211,7 +218,7 @@ WeChat users can scan the code below to join our user group. A Discord server is
 - **0.1.2** (Nov 4): the standard macOS menus and shortcuts; the Dock icon reopens a window.
 - **0.1.1** (Nov 3): first Windows x64 release.
 
-Full notes for each version are on [Releases](https://github.com/s1dashu/quiet-md/releases).
+Full notes for each version are on [Releases](https://github.com/appdev/QingYu/releases).
 
 ## License
 

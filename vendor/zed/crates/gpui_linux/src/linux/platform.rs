@@ -1388,6 +1388,8 @@ pub(super) fn cursor_style_to_icon_names(style: CursorStyle) -> &'static [&'stat
         CursorStyle::DragLink => &["alias"],
         CursorStyle::DragCopy => &["copy"],
         CursorStyle::ContextualMenu => &["context-menu"],
+        // cursor themes have no blank cursor; the crosshair marks the point instead
+        CursorStyle::None => &["crosshair", "cross"],
     }
 }
 

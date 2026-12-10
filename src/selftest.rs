@@ -192,6 +192,10 @@ impl Run {
         scenario!(self, "first-launch-guides", self.first_launch());
         scenario!(self, "new-document-save", self.new_document());
         scenario!(self, "copy-as-markdown", self.copy_markdown());
+        #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+        scenario!(self, "picture-export", self.picture_export());
+        #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+        scenario!(self, "picture-tile-boundaries", self.picture_tiles());
         scenario!(self, "search", self.search());
         scenario!(self, "import-markdown-and-folder", self.import());
         scenario!(self, "trash-and-restore", self.trash_restore());
@@ -209,6 +213,72 @@ impl Run {
 
     fn save(&self) {
         if let Ok(b) = serde_json::to_vec_pretty(&self.report) { let _ = std::fs::write(&self.file, b); }
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+    async fn picture_export(&mut self) -> Step {
+        use crate::docshare::picture::{CardSize, EXPORT_SCALE, render_open_note};
+        let (editor, mut window) = self.ws(|w, window, cx| (w.editor.clone(), window.to_async(cx)))?;
+        let editor = editor.ok_or("no open note to export")?;
+        let dimensions = CardSize::current();
+        let (image, preview, fades) = render_open_note(editor, false, true, EXPORT_SCALE, &mut window).await.map_err(|e| e.to_string())?;
+        let drawn = image::load_from_memory_with_format(&image.bytes, image::ImageFormat::Png).map_err(|e| e.to_string())?.into_rgba8();
+        let has_ink = drawn.pixels().any(|p| p.0[0] < 120 && p.0[1] < 120 && p.0[2] < 120 && p.0[3] == 255);
+        let expected_width = (f32::from(dimensions.width()) * EXPORT_SCALE).round() as u32;
+        let max_height = (f32::from(dimensions.max_height()) * EXPORT_SCALE).round() as u32;
+        let thumbnail = preview.size(0);
+        let (pw, ph) = (f64::from(thumbnail.width.0), f64::from(thumbnail.height.0));
+        let preview_width = ph * f64::from(drawn.width()) / f64::from(drawn.height());
+        if drawn.width() != expected_width || drawn.height() > max_height || pw <= 0. || pw > 608. || ph != 370.
+            || (pw - preview_width).abs() > 1. || fades || !has_ink {
+            return Err("unexpected bitmap or preview for the saved note".into());
+        }
+        #[cfg(target_os = "windows")]
+        self.check_bitmap_clipboard(&image).await?;
+        std::fs::write(self.dir.join("note-picture.png"), &image.bytes).map_err(|e| e.to_string())
+    }
+
+    /// The copy puts PNG on the clipboard at once and the CF_DIB from a worker thread shortly after.
+    #[cfg(target_os = "windows")]
+    async fn check_bitmap_clipboard(&mut self, image: &std::sync::Arc<Image>) -> Step {
+        use windows::{Win32::System::{DataExchange::{IsClipboardFormatAvailable, RegisterClipboardFormatW}, Ole::CF_DIB}, core::w};
+        let kept = self.cx.update(|cx| cx.read_from_clipboard());
+        self.cx.update(|cx| cx.write_to_clipboard(ClipboardItem::new_image(image)));
+        let png = unsafe { RegisterClipboardFormatW(w!("PNG")) };
+        let has_png = png != 0 && unsafe { IsClipboardFormatAvailable(png) }.is_ok();
+        let mut has_dib = false;
+        for _ in 0..250 {
+            has_dib = unsafe { IsClipboardFormatAvailable(u32::from(CF_DIB.0)) }.is_ok();
+            if has_dib { break; }
+            self.cx.background_executor().timer(Duration::from_millis(20)).await;
+        }
+        self.cx.update(|cx| cx.write_to_clipboard(kept.unwrap_or_else(|| ClipboardItem::new_string(String::new()))));
+        match (has_png, has_dib) {
+            (true, true) => Ok(()),
+            (false, _) => Err("Windows picture clipboard is missing PNG".into()),
+            (true, false) => Err("Windows picture clipboard got no CF_DIB within 5 s".into()),
+        }
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+    async fn picture_tiles(&mut self) -> Step {
+        let mut window = self.ws(|_, window, cx| window.to_async(cx))?;
+        let png = crate::docshare::picture::probe(6000., &mut window).await.map_err(|e| e.to_string())?;
+        let mut reader = png::Decoder::new(std::io::Cursor::new(&png)).read_info().map_err(|e| e.to_string())?;
+        let (width, height) = (reader.info().width, reader.info().height);
+        if (width, height) != (1440, 12000) { return Err(format!("wrong export size {width}×{height}")); }
+        let mut bands = [[0; 4]; 2];
+        for y in 0..height {
+            let row = reader.next_row().map_err(|e| e.to_string())?.ok_or("truncated PNG")?;
+            let sample = &row.data()[1200 * 4..1201 * 4];
+            let band = (y as usize / 274) % 2;
+            if y < 275 { bands[band].copy_from_slice(sample); }
+            else if sample != bands[band] { return Err(format!("wrong band at export row {y}")); }
+        }
+        if bands[0] == bands[1] || bands.iter().any(|band| band[3] != 255) {
+            return Err("blank or translucent export".into());
+        }
+        std::fs::write(self.dir.join("picture-export.png"), png).map_err(|e| e.to_string())
     }
 
     fn ws<R>(&mut self, f: impl FnOnce(&mut Workspace, &mut Window, &mut Context<Workspace>) -> R) -> Result<R, String> {

@@ -595,6 +595,60 @@ fn vs_quad(@builtin(vertex_index) vertex_id: u32, @builtin(instance_index) insta
 }
 
 @fragment
+fn fs_backdrop(input: QuadVarying) -> @location(0) vec4<f32> {
+    let quad = load_quad(input.quad_id);
+    let origin = quad.bounds.origin;
+    let size = quad.bounds.size;
+    let p = input.position.xy;
+    let strip = vec2<f32>(0., max(0., floor(origin.y)));
+    let texture_size = vec2<f32>(textureDimensions(t_sprite));
+    let lo = max(origin, vec2<f32>(0.)) + 0.5;
+    let hi = min(origin + size, min(globals.viewport_size, strip + texture_size)) - 0.5;
+    let solid = quad.background.colors[1].percentage;
+    let u = clamp((p.y - origin.y) / max(size.y, 1.), 0., 1.);
+    let strength = 1. - smoothstep(solid, 1., u);
+    // Strongest at the top, down to 40% at the header's bottom edge, then clear through the feather.
+    let ramp = 1. - 0.6 * min(u / max(solid, 1e-3), 1.);
+    let sigma = size.y * 0.025 * strength * ramp;
+    let scale = -0.5 / max(sigma * sigma, 0.04);
+    var offsets: array<f32, 7>;
+    var weights: array<f32, 7>;
+    weights[0] = 1.;
+    var total = 1.;
+    // A linear sample combines each pair of adjacent Gaussian taps without gaps.
+    for (var i = 1u; i <= 3u; i++) {
+        let k = f32(2u * i - 1u);
+        let a = exp(scale * k * k);
+        let b = exp(scale * (k + 1.) * (k + 1.));
+        weights[i] = a + b;
+        weights[i + 3u] = a + b;
+        offsets[i] = k + b / max(a + b, 1e-10);
+        offsets[i + 3u] = -offsets[i];
+        total += 2. * (a + b);
+    }
+    var color = vec4<f32>(0.);
+    for (var y = 0u; y < 7u; y++) {
+        for (var x = 0u; x < 7u; x++) {
+            let pt = clamp(p + vec2<f32>(offsets[x], offsets[y]), lo, hi);
+            color += weights[x] * weights[y] * textureSampleLevel(t_sprite, s_sprite, (pt - strip) / texture_size, 0.);
+        }
+    }
+    let tint = hsla_to_rgba(quad.background.colors[0].color);
+    let frosted = mix(color / (total * total), vec4<f32>(tint.rgb, 1.), tint.a * strength);
+    return mix(textureSampleLevel(t_sprite, s_sprite, (p - strip) / texture_size, 0.), frosted, quad.background.solid.a);
+}
+
+@vertex
+fn vs_present_backdrop(@builtin(vertex_index) id: u32) -> @builtin(position) vec4<f32> {
+    return vec4<f32>(f32(id & 1u) * 2. - 1., f32(id >> 1u) * 2. - 1., 0., 1.);
+}
+
+@fragment
+fn fs_present_backdrop(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
+    return textureLoad(t_sprite, vec2<i32>(p.xy), 0);
+}
+
+@fragment
 fn fs_quad(input: QuadVarying) -> @location(0) vec4<f32> {
     if ((input.quad_id & SIMPLE_PRIMITIVE_FLAG) != 0u) {
         return blend_color(input.background_color0, 1.0);

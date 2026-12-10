@@ -42,6 +42,7 @@ done
 iconutil -c icns "$iconset" -o "$app/Contents/Resources/app-icon.icns"
 rm -rf "$icon_tmp"
 cp target/release/quiet_md "$bin.bin"
+[ ! -x target/release/qingyu ] || cp target/release/qingyu "$app/Contents/MacOS/qingyu"
 # Finder launches must use the same library as this script. On the installed app's library the
 # cloud state is a preview's own (QUIET_CLOUD_HOME: a file, never the keychain): the installed
 # app's keychain items, made by its signature, each asked for the login password again.
@@ -52,8 +53,10 @@ cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
+  <key>CFBundleDevelopmentRegion</key><string>en</string>
   <key>CFBundleName</key><string>Quiet.md Preview</string>
   <key>CFBundleDisplayName</key><string>Quiet.md Preview</string>
+  <key>LSHasLocalizedDisplayName</key><true/>
   <key>CFBundleIdentifier</key><string>local.quietmd.preview</string>
   <key>CFBundleExecutable</key><string>quiet_md</string>
   <key>CFBundleIconFile</key><string>app-icon.icns</string>
@@ -61,7 +64,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
   <key>CFBundleShortVersionString</key><string>$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
-  <key>NSDocumentsFolderUsageDescription</key><string>Quiet.md 把文档库放在「文稿」里的 Quiet Notes 文件夹。</string>
+  <key>NSDocumentsFolderUsageDescription</key><string>QingYu Preview accesses the note library you selected.</string>
   <key>CFBundleDocumentTypes</key><array><dict>
     <key>CFBundleTypeName</key><string>Markdown</string>
     <key>CFBundleTypeRole</key><string>Editor</string>
@@ -76,7 +79,18 @@ cat > "$app/Contents/Info.plist" <<PLIST
   </dict></array>
 </dict></plist>
 PLIST
-# No CFBundleURLTypes: quietmd:// links (`quiet open`) go to the installed Quiet.md only, never to
+for locale in en zh-Hans zh-Hant; do
+  case "$locale" in
+    en) display_name='QingYu Preview'; permission='QingYu Preview accesses the note library you selected.';;
+    zh-Hans) display_name='轻羽预览'; permission='轻羽预览会访问你选择的笔记库。';;
+    zh-Hant) display_name='輕羽預覽'; permission='輕羽預覽會存取你選擇的筆記庫。';;
+  esac
+  resources="$app/Contents/Resources/$locale.lproj"
+  mkdir -p "$resources"
+  printf '"CFBundleName" = "%s";\n"CFBundleDisplayName" = "%s";\n"NSDocumentsFolderUsageDescription" = "%s";\n' \
+    "$display_name" "$display_name" "$permission" > "$resources/InfoPlist.strings"
+done
+# No CFBundleURLTypes: quietmd:// links (`qingyu open`) go to the installed Quiet.md only, never to
 # this preview. To try them against a build, see docs/design/CLI.md (测试 URL scheme).
 # Signed with one fixed certificate (the first Apple Development identity, or PREVIEW_SIGN_IDENTITY) and
 # one identifier, the binary that runs as well as the bundle: the keychain grants access by that

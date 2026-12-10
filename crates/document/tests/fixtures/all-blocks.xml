@@ -1,0 +1,160 @@
+<title icon="📘" cover="covers/c1.jpg" cover-y="0.25">全部 <b>块</b> 类型</title>
+<properties>
+  <property name="作者">刘慈欣 &amp; "合著"</property>
+  <property name="评分" type="number">4.5</property>
+  <property name="tags" type="list"><item>小说</item><item>科幻/硬核</item></property>
+  <property name="读完" type="checkbox">false</property>
+  <property name="日期" type="date">2026-12-05</property>
+  <property name="开始" type="datetime">2026-12-05T14:30</property>
+  <property name="相关">[[某篇]]</property>
+  <property name="nested" type="yaml">nested:&#10;  x: 1&#10;  y: [a, b]</property>
+</properties>
+<h1 seq="auto">一级标题</h1>
+<h2 folded="true">折叠的二级标题</h2>
+<p>被折叠的段落</p>
+<h3 align="center">三级</h3>
+<h4>四</h4>
+<h5>五</h5>
+<h6>六</h6>
+<h7>七</h7>
+<h8>八</h8>
+<h9>九</h9>
+<p>普通 <b>加粗</b> <em>斜体</em> <u>下划线</u> <del>删除线</del> <span text-color="red" background-color="light-yellow">彩色</span> <a href="https://a.com/?x=1&amp;y=2">链接</a> <code>code</code><br/>第二行 😀👍🏽 <latex>E=mc^2</latex> <cite type="user" user-id="ou_1"/> <cite type="doc" href="../工作/周报.xml" file-type="docx">周报</cite> 脚注<footnote-ref id="1"/> 尾随空格 </p>
+<p align="right" background-color="light-blue">右对齐有背景</p>
+<p align="justify">两端对齐</p>
+<p> </p>
+<p>父段落
+  <p>缩进的子段落</p>
+</p>
+<ul>
+  <li>一
+    <ul>
+      <li>一.一
+        <ul>
+          <li>一.一.一</li>
+        </ul>
+      </li>
+    </ul>
+  </li>
+  <li folded="true">折叠项
+    <ul>
+      <li>藏</li>
+    </ul>
+  </li>
+  <li><p></p>
+    <p>空项下的段落</p>
+  </li>
+</ul>
+<ol>
+  <li seq="3">三</li>
+  <li>四
+    <ol>
+      <li>四.一</li>
+    </ol>
+  </li>
+</ol>
+<checkbox done="true">完成</checkbox>
+<checkbox done="false">未完成
+  <checkbox done="false">子任务</checkbox>
+</checkbox>
+<blockquote>
+  <p>引用一</p>
+  <ul>
+    <li>引用里的列表</li>
+  </ul>
+  <p>引用二</p>
+</blockquote>
+<pre lang="rust" caption="例" wrap="true"><code>fn main() {
+    println!("&lt;hi&gt; &amp; 'q'");
+
+}</code></pre>
+<pre lang="plaintext"><code></code></pre>
+<pre lang="bash" folded="true"><code>被折叠的代码</code></pre>
+<pre lang="mermaid"><code>flowchart LR
+    A[开始] --&gt; B{判断}
+    B --&gt;|是| C[结束]</code></pre>
+<pre lang="mermaid" view="code"><code>sequenceDiagram
+    A-&gt;&gt;B: 你好</code></pre>
+<pre lang="html" md-raw="true"><code>&lt;details&gt;
+&lt;summary&gt;更多&lt;/summary&gt;</code></pre>
+<hr/>
+<hr comment-ids="cdivider00001"/>
+<callout emoji="💡" background-color="light-orange" border-color="orange">
+  <p>提示</p>
+  <checkbox done="false">里的待办</checkbox>
+</callout>
+<callout emoji="💡" background-color="light-green" border-color="green" md-type="tip+">
+  <p><b>Markdown 高亮块的标题</b></p>
+  <p>来自 &gt; [!tip]+</p>
+</callout>
+<grid>
+  <column width-ratio="0.3">
+    <p>左</p>
+  </column>
+  <column width-ratio="0.7">
+    <p>右</p>
+    <blockquote>
+      <p>右引</p>
+    </blockquote>
+  </column>
+</grid>
+<table caption="表注 $x^2$ &amp; 说明">
+  <colgroup><col width="120"/><col width="80" wrap="false"/><col width="100"/></colgroup>
+  <thead>
+    <tr><th background-color="light-gray"><p>A</p></th><th><p>B</p></th><th><p>C</p></th></tr>
+  </thead>
+  <tbody>
+    <tr><td vertical-align="middle" colspan="2" rowspan="2"><p>合并 </p><ul><li>格内<ul><li>嵌套</li></ul></li></ul></td><td><pre lang="python"><code>a = 1&#10;b = 2</code></pre></td></tr>
+    <tr><td><p>6</p><p>第二段</p></td></tr>
+    <tr><td><checkbox done="true">格内待办</checkbox></td><td><p></p></td><td><p>公式 <latex>\frac{1}{2}</latex></p></td></tr>
+  </tbody>
+</table>
+<img href="https://x/y.png" width="300" caption="图" align="center"/>
+<img path=".assets/a.png" align="left" comment-ids="cimage0000001 cimage0000002"/>
+<grid>
+  <column width-ratio="0.5">
+    <img path=".assets/row-1.png" width="240" align="left"/>
+  </column>
+  <column width-ratio="0.5">
+    <img path=".assets/row-2.png" caption="并排" align="left"/>
+  </column>
+</grid>
+<whiteboard type="excalidraw" height="360">{"elements":[
+{"id":"r1","type":"rectangle","x":0,"y":0,"strokeColor":"#1e1e1e","backgroundColor":"#a5d8ff","fillStyle":"solid","strokeWidth":2,"strokeStyle":"solid","roundness":{"type":3},"roughness":0,"opacity":100,"width":160,"height":80,"angle":0,"seed":1,"version":2,"versionNonce":1,"index":"a0","isDeleted":false,"groupIds":[],"frameId":null,"boundElements":[{"id":"t1","type":"text"}],"updated":1,"created":null,"link":null,"locked":false},
+{"id":"t1","type":"text","x":40,"y":27.5,"strokeColor":"#1e1e1e","backgroundColor":"transparent","fillStyle":"solid","strokeWidth":2,"strokeStyle":"solid","roundness":null,"roughness":0,"opacity":100,"width":80,"height":25,"angle":0,"seed":2,"version":2,"versionNonce":2,"index":"a1","isDeleted":false,"groupIds":[],"frameId":null,"boundElements":[],"updated":1,"created":null,"link":null,"locked":false,"fontSize":20,"fontFamily":5,"baseFontSize":null,"text":"画板 &lt;&amp;&gt;","textAlign":"center","verticalAlign":"middle","containerId":"r1","originalText":"画板 &lt;&amp;&gt;","autoResize":true,"lineHeight":1.25,"labelPosition":null},
+{"id":"a1","type":"arrow","x":170,"y":40,"strokeColor":"#1e1e1e","backgroundColor":"transparent","fillStyle":"solid","strokeWidth":2,"strokeStyle":"dashed","roundness":null,"roughness":0,"opacity":100,"width":100,"height":0,"angle":0,"seed":3,"version":2,"versionNonce":3,"index":"a2","isDeleted":false,"groupIds":[],"frameId":null,"boundElements":[],"updated":1,"created":null,"link":null,"locked":false,"points":[[0,0],[100,0]],"startBinding":null,"endBinding":null,"startArrowhead":null,"endArrowhead":"arrow","elbowed":false}
+],"files":{}}</whiteboard>
+<whiteboard type="blank"/>
+<datatable src=".assets/3f2a.sqlite" table="任务" view="表格" height="420"/>
+<datatable src=".assets/3f2a.sqlite" height="320" width="960"/>
+<sheet token="shtabc"/>
+<bookmark href="https://example.com" title="书签"/>
+<p>评论 <span comment-ids="ctext00000001">被评论的<b>文字</b></span><span comment-ids="ctext00000001 ctext00000002"><span text-color="red">重叠</span></span> 之后</p>
+<p>结尾</p>
+<comments>
+  <comment id="ctext00000001" quote="被评论的文字重叠">
+    <reply id="r000000000001" author="韩梅梅" at="2026-12-06T09:00:00.000Z">这里要改<br/>见 <a href="https://a.com/">链接</a> &amp; &lt;说明&gt;</reply>
+    <reply id="r000000000002" author="Claude" at="2026-12-06T09:05:00.000Z" edited="2026-12-06T09:06:30.250Z">已改</reply>
+    <reaction reply="r000000000001" emoji="👍" by="李雷"/>
+    <reaction reply="r000000000001" emoji="👍" by="Claude"/>
+    <reaction reply="r000000000002" emoji="🎉" by="韩梅梅"/>
+  </comment>
+  <comment id="ctext00000002" quote="重叠" solved-by="李雷" solved-at="2026-12-06T10:00:00.000Z">
+    <reply id="r000000000003" author="李雷" at="2026-12-06T09:30:00.000Z">好</reply>
+  </comment>
+  <comment id="cimage0000001" quote="a.png">
+    <reply id="r000000000004" author="韩梅梅" at="2026-12-06T09:40:00.000Z">换一张图</reply>
+  </comment>
+  <comment id="cimage0000002">
+    <reply id="r000000000005" author="韩梅梅" at="2026-12-06T09:41:00.000Z">第二条</reply>
+  </comment>
+  <comment id="cdivider00001">
+    <reply id="r000000000006" author="韩梅梅" at="2026-12-06T09:42:00.000Z">分割线</reply>
+  </comment>
+  <comment id="cwhole0000001" whole="true">
+    <reply id="r000000000007" author="韩梅梅" at="2026-12-06T09:43:00.000Z">全文评论</reply>
+  </comment>
+  <comment id="cdetached0001" quote="已删除的原文">
+    <reply id="r000000000008" author="韩梅梅" at="2026-12-06T09:44:00.000Z">原文没了</reply>
+  </comment>
+</comments>

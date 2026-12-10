@@ -6,6 +6,3 @@ MARKETING_VERSION = 0.2.1
 CURRENT_PROJECT_VERSION = 1
 // The team: Apple Developer › Membership. Automatic signing picks the certificates.
 DEVELOPMENT_TEAM = 9UXM7M6CX5
-// Google sign-in's iOS client (Google Cloud › APIs & Services › Credentials, type iOS, this bundle id).
-// A client id, not a secret (project quiet-516421, client "Quiet iOS"). Its reversed form is the redirect's scheme.
-GOOGLE_IOS_CLIENT_ID = 314653000605-4ijodbfel0tjmga3ah1j404aakcdbnff.apps.googleusercontent.com

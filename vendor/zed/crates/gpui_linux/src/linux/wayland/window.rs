@@ -2047,6 +2047,16 @@ impl PlatformWindow for WaylandWindow {
         self.0.callbacks.borrow_mut().button_layout_changed = Some(callback);
     }
 
+    fn render_to_image(&self, scene: &Scene) -> anyhow::Result<image::RgbaImage> {
+        self.render_to_image_at(scene, self.content_size().to_device_pixels(self.scale_factor()))
+    }
+
+    fn render_to_image_at(&self, scene: &Scene, size: Size<DevicePixels>) -> anyhow::Result<image::RgbaImage> {
+        self.borrow_mut().renderer.as_mut()
+            .ok_or_else(|| anyhow::anyhow!("Wayland renderer unavailable"))?
+            .render_to_image_at(scene, size)
+    }
+
     fn draw(&self, scene: &Scene) {
         let mut state = self.borrow_mut();
         let state = &mut *state;

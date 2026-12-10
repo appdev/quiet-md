@@ -9,7 +9,7 @@
 
 ## 风险排序（修复顺序）
 
-1. **改过的块丢语法**（会改写用户内容）。修法原则：认不出的语法原样保留，不转义、不改写。2026-12-02 已修：改过的块只保留读回必需的转义（`least_escaped`，以 Quiet 自己的读法为准，作者原有的转义保留）、行首块标记转义、未知代码块标签原样、`~x~` 在文件里是原文、裸网址不变。同日又修：嵌套标注、`*`/`+`/`1)`/`[X]`/Tab 缩进/`~~~`/`js` 按文件原写法、待办与 `[/]` 同列表、`#######`。剩：惰性续行、列表项带缩进子段落的写法。
+1. **改过的块丢语法**（会改写用户内容）。修法原则：认不出的语法原样保留，不转义、不改写。2026-12-02 已修：改过的块只保留读回必需的转义（`least_escaped`，以轻羽自己的读法为准，作者原有的转义保留）、行首块标记转义、未知代码块标签原样、`~x~` 在文件里是原文、裸网址不变。同日又修：嵌套标注、`*`/`+`/`1)`/`[X]`/Tab 缩进/`~~~`/`js` 按文件原写法、待办与 `[/]` 同列表、`#######`。剩：惰性续行、列表项带缩进子段落的写法。
 2. **整篇回退**（`write_file_with`）：拼接结果读回不一致时整篇按标准形式重写。2026-12-02 已改：先试完整转义；标准形式本身也读不回时保留没动的行（随机 3000 个文件里，回退的 2 例都属于这种）。剩：标准形式能读回、拼接却读不回时仍整篇重写，随机测试里没出现，待改成逐块回退。
 3. ~~粘贴图片进隐藏的 `.assets/`~~：2026-12-02 已修（#513）。库里的 Obsidian 库保存 Markdown 时，用到的库内图片和附件复制到 `attachmentFolderPath`，粘贴的图片命名为 `Pasted image <时间>`，链接按 `useMarkdownLinks`、`newLinkFormat` 写。剩：「导入 Markdown」新建的文件第一次写入时仍链到 `.assets/`，下次改到图片那一块才搬。
 4. ~~新建默认 `.xml`~~：2026-12-02 已修。Obsidian 库和 `.md` 占多数的文件夹里，⌘N 和快速笔记默认建 `.md`（设置里把快捷新建固定为「文档」时除外）。新库在 `.quiet/` 里写一份 `.gitignore`（只写一次），排除本机文件。`.quiet/` 本身仍然会出现在同步盘里。
@@ -22,9 +22,9 @@
 | 方式 | 入口 | 说明 |
 |---|---|---|
 | 直接打开库 | 添加顶层文件夹（`top_folders.rs`） | 原地编辑 `.md`；库里新增 `.quiet/`（自带 `.gitignore`）。插图先放进 `.assets/`，保存时复制到 Obsidian 的附件文件夹，文件里链接的是那份副本 |
-| 复制导入 | 从其他应用导入 → Obsidian（`src/import_sources.rs`，`ImportKind::Folder`） | 复制进 Quiet 的库，原库不动 |
+| 复制导入 | 从其他应用导入 → Obsidian（`src/import_sources.rs`，`ImportKind::Folder`） | 复制进轻羽的库，原库不动 |
 
-库里能看到的文件：`.md` / `.markdown` / `.mdown`、图片、PDF 等白名单类型（`shown::LIBRARY_FILES`）。`.canvas`、`.base` 不显示（缺失，见下）。
+库里能看到的文件：`.md` / `.markdown` / `.mdown` / `.mdx`、图片、PDF 等白名单类型（`shown::LIBRARY_FILES`）。`.canvas`、`.base` 不显示（缺失，见下）。
 
 ## 语法矩阵
 
@@ -42,7 +42,7 @@
 | 段落之间的换行 | 往返 | 文件的每一行读成一个段落；空行只是分隔 | Obsidian 库里（`strictLineBreaks` 关，默认）新写的段落之间只隔一个换行，和 Obsidian 里一行一行写的一样；文件原有的空行保留（改了两边的段落也保留）；空段落写成一行 `&nbsp;`；两行连起来会读成别的（表格开头）时仍隔空行（#463） | `Writer::lines`、`Writer::soft`、`preserve` | `markdown::tests::paragraphs_in_an_obsidian_vault_are_lines` |
 | 末尾没有换行 | 往返 | — | 不变（改了最后一块也不补换行） | `preserve` | `compat_obsidian` |
 | 新建笔记的格式 | 有 | ⌘N、快速笔记在 Obsidian 库和 `.md` 占多数的文件夹里建 `.md`；快捷新建固定为「文档」时照设置；「新建」菜单不变 | — | `markdown::markdown_by_default`、`folders.rs` `quick_markdown`、`settings::quick_new_markdown_in` | `markdown::tests::new_documents_are_markdown_where_markdown_lives` |
-| Quiet 写进库的东西 | — | `.quiet/`（每设备元数据、`history/` 最多 200 MiB、`trash/`、`local/`）；第一次插图建 `.assets/`；删除进 `.quiet/trash/` 而不是 Obsidian 的 `.trash/`；改标题即改文件名 | — | workspaces.md:126 | 待补（Store 级） |
+| 轻羽写进库的东西 | — | `.quiet/`（每设备元数据、`history/` 最多 200 MiB、`trash/`、`local/`）；第一次插图建 `.assets/`；删除进 `.quiet/trash/` 而不是 Obsidian 的 `.trash/`；改标题即改文件名 | — | workspaces.md:126 | 待补（Store 级） |
 | 内嵌 base64 图片 | 等价改写 | 抽到 `.assets/b64-*` | 下次保存时那一块改写为文件引用 | `data_images::absorb` | — |
 | `.obsidian/` | 不碰 | 扫描跳过 | — | `markdown::INTERNAL_FOLDERS`、扫描跳过点开头 | 待补（Store 级） |
 | `.canvas` / `.base` | 缺失 | 不显示；`[[Board.canvas]]` 读成链接，`![[Tasks.base]]` 显示为原文 | 不变 | — | `compat_obsidian` |
@@ -59,7 +59,7 @@
 | 改名/移动后更新 `[[…]]` 和 `![[…]]` | 往返 | 改名时重写引用它的文件；Obsidian 库 `alwaysUpdateLinks: false` 时不重写（同 Obsidian） | — | `store.rs` 移动段、`markdown::retarget_wiki`、`retarget_embeds` | `store::tests::moves_rewrite_wiki_links`、`store::tests::moves_rewrite_wiki_embeds_unless_the_vault_says_not_to` |
 | 表格里的 `[[N\|别名]]` | 往返 | 链接 | 不变 | `pipe_table` | `compat_obsidian` |
 | `[x](<My Note.md>)` | 往返 | 链接 | 等价改写为 `My%20Note.md` | `link_at` | `compat_obsidian` |
-| `![[pic.png]]`、`![[pic.png\|300]]` | 往返 | 图片（含宽度）；按 `attachmentFolderPath` 和隐藏目录都能找到 | 不变；**在 Quiet 里改图片宽度**：库里的 Obsidian 库写成 `![[名字\|宽度]]`，库外的本机文件写成 `![](路径)` 或 `<img width>`（等价改写） | `markdown::wiki_images` | `wiki_embeds_become_pictures_when_the_file_is_there`、`wiki_embeds_round_trip_in_place`、`wiki_embeds_reach_pictures_in_a_hidden_attachment_folder`、`obsidian_picture_queries_and_widths`、`store::tests::wiki_embeds_show_as_pictures_and_stay_written`、`transfer::tests::imported_vault_embeds_become_library_pictures` |
+| `![[pic.png]]`、`![[pic.png\|300]]` | 往返 | 图片（含宽度）；按 `attachmentFolderPath` 和隐藏目录都能找到 | 不变；**在轻羽里改图片宽度**：库里的 Obsidian 库写成 `![[名字\|宽度]]`，库外的本机文件写成 `![](路径)` 或 `<img width>`（等价改写） | `markdown::wiki_images` | `wiki_embeds_become_pictures_when_the_file_is_there`、`wiki_embeds_round_trip_in_place`、`wiki_embeds_reach_pictures_in_a_hidden_attachment_folder`、`obsidian_picture_queries_and_widths`、`store::tests::wiki_embeds_show_as_pictures_and_stay_written`、`transfer::tests::imported_vault_embeds_become_library_pictures` |
 | 粘贴/插入图片和附件的位置 | 往返 | 保存时复制到 `attachmentFolderPath`（`/` 或不设＝库根，`./`＝同目录，`./x`＝同目录下的 x，其他＝库内文件夹）。粘贴的图片命名为 `Pasted image YYYYMMDDHHMMSS`，带原名的保留原名，重名时加 ` 1`；`useMarkdownLinks` 为假时写 `![[…]]`，否则写 `![](…)`；路径按 `newLinkFormat`（默认 shortest） | 复制出的副本不再搬动，`.assets/` 里的原件由未用资源清理处理 | `markdown::Attach`、`Writer::attached`、`store.rs` `write_doc_against` | `markdown::tests::attachments_follow_the_vaults_settings`、`store::tests::pictures_in_an_obsidian_vault_go_where_the_vault_keeps_attachments`、`store::tests::wiki_embeds_show_as_pictures_and_stay_written` |
 | `![[Note]]`、`![[Note#标题]]`、`![[Note#^id]]` 笔记嵌入 | 保留 | **显示为原文**，不展开（用户定：不做嵌入渲染） | 不变；改名时跟着更新 | `markdown::wiki_embeds` | `store::tests::moves_rewrite_wiki_embeds_unless_the_vault_says_not_to` |
 | `![[doc.pdf#page=3]]` | 保留 | 原文 | 不变 | — | `compat_obsidian` |
@@ -92,7 +92,7 @@
 | 脚注 `[^1]` + `[^1]: …` | 往返 | 引用是上标，定义是普通段落 | 不变 | `paste::footnote_ref` / `footnote_def` | `footnotes_are_written_back_as_they_are` |
 | 行内脚注 `^[…]` | 保留 | 原文 | 不变 | `least_escaped` | `markdown::tests::edited_blocks_keep_what_the_reader_takes_as_words` |
 | 注释块 `%%⏎…⏎%%` | 保留 | **显示为可见文字** | 不变 | — | `compat_obsidian` |
-| HTML 块 `<div>`、`<details>`、`<!-- -->` | 保留 | 每行显示成一个原文段落 | 不变 | `least_escaped` | `markdown::tests::edited_blocks_keep_what_the_reader_takes_as_words` |
+| HTML 块 `<div>`、`<details>`、`<!-- -->`、`<script>`；MDX 的 JSX 组件和 `import`/`export` 行 | 保留 | 一个 HTML（`import`/`export` 为 JavaScript）代码块，显示原文、可编辑 | 原样写回，不加围栏（`Code { raw }`）；改得不再像 HTML 才加围栏 | `paste::html_block_len`、`Writer::block` | `markdown::html_blocks::*` |
 | 块 ID 独占一行 `^list-id` | 保留 | 原文段落 | 不变 | — | `compat_obsidian` |
 
 ### 行内
@@ -110,7 +110,7 @@
 | 块 ID `段落 ^abc123` | 保留 | 原文 | 不变 | — | `compat_obsidian` |
 | 行内注释 `%%…%%` | 保留 | 显示为可见文字 | 不变 | — | `compat_obsidian` |
 | Dataview 行内字段 `Key:: 值`、`` `= 表达式` `` | 保留 | 原文 / 行内代码 | 不变 | — | `compat_obsidian` |
-| 行内 HTML `<mark>` `<sup>` `<sub>` `<span style>` | 保留 | 原文标签 | 不变；作者自己写的 `\<b>` 转义也保留 | `least_escaped` | `markdown::tests::edited_blocks_keep_what_the_reader_takes_as_words` |
+| 行内 HTML `<mark>` `<sup>` `<sub>` `<kbd>` `<span style>` | 保留 | 原文标签 | 不变；新写的文件也不转义（`<u>`、`<br>` 除外）；作者自己写的 `\<b>` 转义也保留 | `escape_in`、`least_escaped` | `markdown::html_blocks::tags_among_words_are_not_escaped_and_typed_ones_stay_words`、`markdown::tests::edited_blocks_keep_what_the_reader_takes_as_words` |
 | 自动链接 `<https://…>` | 保留 | 原文 | 不变 | `least_escaped` | `markdown::tests::edited_blocks_keep_what_the_reader_takes_as_words` |
 | 裸网址 `https://…`、`www.…` | 往返 | 链接 | 不变 | `paste::md_inline`、`markdown::inline` | `markdown::tests::edited_blocks_keep_what_the_reader_takes_as_words` |
 | 引用式链接 `[a][r]`、`[a][]`、`[r]` 和定义 `[r]: url "title"` | 往返 | 链接；定义行不显示；独占一行的 `![alt][r]` 是图片 | 不变：编辑过的行仍写成 `[a][r]`；定义行周围的块变了也保留（挪到文末） | `paste::ref_link_at`、`markdown::as_written`、`markdown::preserve` | `markdown::tests::reference_links`、`compat_obsidian` |
@@ -130,7 +130,7 @@
 
 ## 「改这一块时」问题的根因
 
-只改动过的块会用 Quiet 的标准写法重新生成（`Writer::block` → `inline` → `escape`）。Quiet 不建模的语法在解析时被当成普通文字，重新生成时其中的 `[` `<` `\` 被转义，或者行首标记没有被转义。修法分两层（见施工计划）：
+只改动过的块会用轻羽的标准写法重新生成（`Writer::block` → `inline` → `escape`）。轻羽不建模的语法在解析时被当成普通文字，重新生成时其中的 `[` `<` `\` 被转义，或者行首标记没有被转义。修法分两层（见施工计划）：
 1. **行内原文保留**：解析时记下每段普通文字的源码；写回时文字没变就原样输出源码，只有用户真正改过的文字段才转义。这一层一次堵住 HTML、`^[…]`、`[/]`、`[a][r]`、`<url>`、`\` 换行等所有「不认识就被转义」的情况。
 2. **常用语法建模**：高亮、标签、嵌套标注、自定义任务状态、未知语言代码块、笔记嵌入、`%%` 注释、Setext 标题等逐个变成「往返」。
 

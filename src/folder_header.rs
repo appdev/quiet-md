@@ -150,6 +150,7 @@ impl Workspace {
             .child(view("tb-grid", tr("宫格", "Grid"), PageView::Grid))
             .child(view("tb-list", tr("列表", "List"), PageView::List))
             .when(!phone, |m| m.child(view("tb-masonry", tr("图片瀑布流", "Masonry"), PageView::Masonry)))
+            .when(!phone, |m| m.child(view("tb-table", tr("表格", "Table"), PageView::Table)))
             .when(masonry, |m| m.child(MenuSeparator::new()).children(self.masonry_menu_rows(&folder, cx)))
             .child(MenuSeparator::new())
             .child(MenuLabel::new(tr("排序", "Sort by")));

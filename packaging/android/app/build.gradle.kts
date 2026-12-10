@@ -1,13 +1,15 @@
+import java.util.Properties
+
 // The Android app: a thin host (QuietActivity, vendor/gpui_android's GpuiActivity) around the Rust
 // library packaging/android/build-rust.sh puts in jniLibs. Version from the root Cargo.toml.
-// Release signing comes from the environment (packaging/android/apk.sh reads the keystore out of
-// the keychain); without it the release APK is left unsigned.
 plugins { id("com.android.application") }
 
 val cargoVersion: String = rootDir.resolve("../../Cargo.toml").readLines()
     .first { it.startsWith("version = ") }.substringAfter('"').substringBefore('"')
 // 0.2.3 -> 2003; a release candidate's suffix ignored.
 val versionNumber = cargoVersion.substringBefore('-').split('.').map { it.toInt() }.let { (a, b, c) -> a * 1_000_000 + b * 1_000 + c }
+val localSigningFile = rootDir.resolve("signing.local.properties")
+val environmentKeystore = System.getenv("QUIET_ANDROID_KEYSTORE")?.takeIf { it.isNotEmpty() }
 
 android {
     namespace = "com.s1dashu.quietmd"
@@ -19,22 +21,34 @@ android {
         targetSdk = 36
         versionCode = versionNumber
         versionName = cargoVersion
-        // Sign in with Google: the web client, the audience the service accepts (cloud/api wrangler.jsonc).
-        buildConfigField("String", "GOOGLE_SERVER_CLIENT_ID", "\"314653000605-98hl6bdas5pa6t4ad6molvkcujpq9set.apps.googleusercontent.com\"")
     }
-    buildFeatures { buildConfig = true }
     signingConfigs {
         create("release") {
-            System.getenv("QUIET_ANDROID_KEYSTORE")?.let { storeFile = file(it) }
-            storePassword = System.getenv("QUIET_ANDROID_KEYSTORE_PASSWORD")
-            keyAlias = System.getenv("QUIET_ANDROID_KEY_ALIAS") ?: "quiet"
-            keyPassword = System.getenv("QUIET_ANDROID_KEYSTORE_PASSWORD")
+            if (environmentKeystore != null) {
+                storeFile = file(environmentKeystore)
+                storePassword = System.getenv("QUIET_ANDROID_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("QUIET_ANDROID_KEY_ALIAS") ?: "quiet"
+            } else if (localSigningFile.isFile) {
+                val properties = Properties().apply { localSigningFile.reader().use { load(it) } }
+                fun property(name: String) = requireNotNull(properties.getProperty(name)?.takeIf { it.isNotBlank() }) {
+                    "Missing $name in signing.local.properties"
+                }
+                storeFile = rootDir.resolve(property("storeFile"))
+                storePassword = rootDir.resolve(property("passwordFile")).bufferedReader().use { it.readLine() }
+                require(!storePassword.isNullOrEmpty()) { "The Android signing password file is empty" }
+                keyAlias = property("keyAlias")
+            }
+            keyPassword = storePassword
         }
     }
+    val releaseSigning = signingConfigs.getByName("release")
     buildTypes {
+        debug {
+            if (localSigningFile.isFile) signingConfig = releaseSigning
+        }
         release {
             isMinifyEnabled = false
-            if (System.getenv("QUIET_ANDROID_KEYSTORE") != null) signingConfig = signingConfigs.getByName("release")
+            if (releaseSigning.storeFile != null) signingConfig = releaseSigning
         }
     }
     sourceSets["main"].kotlin.srcDir("../../../vendor/gpui_android/android/src/main/kotlin")
@@ -46,8 +60,5 @@ android {
 dependencies {
     // FileProvider: a document handed to another app through the share sheet.
     implementation("androidx.core:core:1.17.0")
-    // Sign in with Google through the system's account sheet (Credential Manager).
-    implementation("androidx.credentials:credentials:1.6.0")
-    implementation("androidx.credentials:credentials-play-services-auth:1.6.0")
-    implementation("com.google.android.libraries.identity.googleid:googleid:1.2.0")
+    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
 }

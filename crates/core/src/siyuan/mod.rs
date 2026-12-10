@@ -1119,7 +1119,7 @@ fn equation(src: &str) -> Block {
 
 fn code_block(lang: &str, code: &str) -> Block {
     let code = code.strip_suffix('\n').unwrap_or(code);
-    Block::new(BlockKind::Code { lang: crate::lang::from_token(lang), caption: None, wrap: false, show_code: false }, RichText::plain(code))
+    Block::new(BlockKind::Code { lang: crate::lang::from_token(lang), caption: None, wrap: false, show_code: false, raw: false }, RichText::plain(code))
 }
 
 /// Line breaks 思源 keeps at a line's ends, which show nothing.

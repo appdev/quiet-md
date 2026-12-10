@@ -115,6 +115,19 @@ impl<'a> Tree<'a> {
         }
     }
 
+    /// Count each folder's documents once, including the notes in collapsed subfolders.
+    pub(crate) fn doc_counts(&self) -> rustc_hash::FxHashMap<String, usize> {
+        let mut counts = rustc_hash::FxHashMap::default();
+        for (e, _) in self.rows(|_| true).into_iter().rev().filter(|(e, _)| e.meta.folder.is_some()) {
+            let n = self.children(Some(&e.id)).iter().map(|child| {
+                if child.meta.folder.is_none() { 1 }
+                else { counts.get(&child.id).copied().unwrap_or(0) + usize::from(self.notes.contains_key(child.id.as_str())) }
+            }).sum::<usize>();
+            counts.insert(e.id.clone(), n);
+        }
+        counts
+    }
+
     /// The pages under document `id`: those of the folder it is the 正文 of (#357), as the sidebar lists them.
     pub fn doc_children(&self, id: &str) -> &[&'a Entry] {
         self.notes.iter().find(|(_, n)| **n == id).map_or(&[], |(f, _)| self.children(Some(f)))
@@ -180,7 +193,7 @@ pub(crate) fn note_faces(entries: &[Entry]) -> Vec<(usize, String, Option<String
 
 pub(crate) fn face(e: &Entry) -> Entry {
     Entry { id: e.id.clone(), meta: e.meta.clone(), title: e.title.clone(), icon: e.icon.clone(), body: Default::default(),
-        reminders: vec![], links: vec![], note: e.note.clone(), top: e.top.clone() }
+        reminders: vec![], links: vec![], note: e.note.clone(), top: e.top.clone(), tags: vec![], aliases: vec![] }
 }
 
 /// Of row `id` under the folders `above` (top level first), the row that shows it: the
@@ -439,35 +452,41 @@ impl Workspace {
         let q = dlg.search.read(cx).query().trim().to_lowercase();
         let border = crate::design::color::border();
 
+        let single = crate::local_folders::single_workspace();
         let search = Field::new("move-search")
             .sized(FieldSize::Sm)
             .mt(px(12.))
-            .mx(px(8.))
+            .mx(px(if single { 12. } else { 8. }))
             .mb(px(10.))
             .child(crate::design::icon("search", 16., crate::design::color::muted_foreground()))
             .child(div().flex_1().min_w_0().flex().child(dlg.search.clone()));
         // The location column reads like a sidebar: a grey surface and
-        // a quiet pill for the selected location.
-        let left = div()
-            .w(px(240.))
-            .flex_none()
-            .flex()
-            .flex_col()
-            .bg(Theme::bg_overlay())
-            .rounded_l(px(9.))
-            .child(search)
-            .children(from.clone().map(|name|
-                div()
-                    .mx(px(8.))
-                    .h(px(30.))
-                    .pl(px(10.))
-                    .pr(px(10.))
-                    .flex()
-                    .items_center()
-                    .rounded(px(9.))
-                    .bg(Theme::fill_hover_strong())
-                    .child(icon("folder", 15., Theme::icon()))
-                    .child(div().ml(px(8.)).text_size(px(theme::ui_font())).line_height(px(theme::ui_font() + 7.)).child(ui_text(name)))));
+        // a quiet pill for the selected location (only needed with multiple libraries).
+        let (top_search, left) = if single {
+            (Some(search), None)
+        } else {
+            let left = div()
+                .w(px(240.))
+                .flex_none()
+                .flex()
+                .flex_col()
+                .bg(Theme::bg_overlay())
+                .rounded_l(px(9.))
+                .child(search)
+                .children(from.clone().map(|name|
+                    div()
+                        .mx(px(8.))
+                        .h(px(30.))
+                        .pl(px(10.))
+                        .pr(px(10.))
+                        .flex()
+                        .items_center()
+                        .rounded(px(9.))
+                        .bg(Theme::fill_hover_strong())
+                        .child(icon("folder", 15., Theme::icon()))
+                        .child(div().ml(px(8.)).text_size(px(theme::ui_font())).line_height(px(theme::ui_font() + 7.)).child(ui_text(name)))));
+            (None, Some(left))
+        };
 
         let row = |key: String, selected: bool| {
             div()
@@ -560,24 +579,42 @@ impl Workspace {
         let ready = dlg.target.is_some();
         // 确定 waits for a target.
         let ok = Button::primary("move-ok").label(crate::settings::text("确定")).disabled(!ready).relative().children(crate::devtools::anchor_probe("move-ok"));
+        let tree_box = list.child(crate::design::scroll::bar("move-tree", &dlg.scroll, crate::design::geo().button_r));
+        let body = if let Some(left) = left {
+            div()
+                .h(px(512.))
+                .flex()
+                .border_1()
+                .border_color(border)
+                .rounded(px(crate::design::geo().button_r))
+                .overflow_hidden()
+                .child(left)
+                .child(Separator::new().vertical())
+                .child(tree_box)
+        } else {
+            div()
+                .h(px(460.))
+                .flex()
+                .flex_col()
+                .border_1()
+                .border_color(border)
+                .rounded(px(crate::design::geo().button_r))
+                .overflow_hidden()
+                .children(top_search)
+                .child(Separator::new())
+                .child(tree_box)
+        };
         let dialog = Dialog::new("move-dialog")
             .relative()
-            .w(px(828.))
+            .w(px(if single { 480. } else { 828. }))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .title(match &from { Some(name) => crate::localized_format!("从「{}」移动到", "Move from {} to", name), None => crate::settings::text("移动到…").to_string() })
+            .title(match &from {
+                Some(_) if single => crate::settings::text("移动到…").to_string(),
+                Some(name) => crate::localized_format!("从「{}」移动到", "Move from {} to", name),
+                None => crate::settings::text("移动到…").to_string(),
+            })
             .closable(cx.listener(|w, _, window, cx| w.close_move(window, cx)))
-            .child(
-                div()
-                    .h(px(512.))
-                    .flex()
-                    .border_1()
-                    .border_color(border)
-                    .rounded(px(crate::design::geo().button_r))
-                    .overflow_hidden()
-                    .child(left)
-                    .child(Separator::new().vertical())
-                    .child(list.child(crate::design::scroll::bar("move-tree", &dlg.scroll, crate::design::geo().button_r))),
-            )
+            .child(body)
             .footer(
                 div()
                     .flex()
@@ -701,7 +738,7 @@ mod tests {
 
     fn entry(id: String, folder: bool, parent: Option<String>, place: u64) -> Entry {
         let meta = Meta { folder: folder.then(|| id.clone()), parent, top_order: Some(place % 7), modified: place, created: place / 3, ..Meta::default() };
-        Entry { id, meta, title: format!("t{}", place % 5), icon: None, body: "".into(), reminders: vec![], links: vec![], note: None, top: String::new() }
+        Entry { id, meta, title: format!("t{}", place % 5), icon: None, body: "".into(), reminders: vec![], links: vec![], note: None, top: String::new(), tags: vec![], aliases: vec![] }
     }
 
     fn shape<'a>(t: &Tree<'a>, entries: &[Entry]) -> (Vec<(String, usize)>, Vec<(String, Vec<String>)>) {
@@ -728,6 +765,8 @@ mod tests {
         assert_eq!(t.docs_inside(&ids(&["a", "y"])), 3);
         assert_eq!(t.docs_inside(&ids(&["b"])), 1);
         assert_eq!(t.docs_inside(&ids(&["c", "z"])), 0);
+        let counts = t.doc_counts();
+        assert_eq!((counts["a"], counts["b"], counts["c"]), (3, 1, 0));
         assert!(t.subtree("a").contains(&"c".to_string()) && !t.subtree("b").contains(&"a".to_string()));
     }
 

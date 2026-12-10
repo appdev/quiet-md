@@ -552,6 +552,56 @@ impl DirectXRenderer {
             .context("Failed to build RgbaImage from staging readback")
     }
 
+    pub(crate) fn render_to_image_at(
+        &mut self,
+        scene: &Scene,
+        size: Size<DevicePixels>,
+    ) -> Result<image::RgbaImage> {
+        anyhow::ensure!(!self.skip_draws && self.pending_recovery.is_none(), "DirectX device recovering");
+        anyhow::ensure!(size.width.0 > 0 && size.height.0 > 0, "empty offscreen target");
+        let (width, height) = (size.width.0 as u32, size.height.0 as u32);
+        let devices = self.devices.as_ref().context("devices missing")?;
+        let device = &devices.device;
+        let swap_chain = self.resources.as_ref().context("resources missing")?.swap_chain.clone();
+        let mut color = None;
+        let desc = D3D11_TEXTURE2D_DESC {
+            Width: width,
+            Height: height,
+            MipLevels: 1,
+            ArraySize: 1,
+            Format: RENDER_TARGET_FORMAT,
+            SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+            Usage: D3D11_USAGE_DEFAULT,
+            BindFlags: D3D11_BIND_RENDER_TARGET.0 as u32,
+            ..Default::default()
+        };
+        unsafe { device.CreateTexture2D(&desc, None, Some(&mut color))? };
+        let color = color.context("creating offscreen color texture")?;
+        let mut color_view = None;
+        unsafe { device.CreateRenderTargetView(&color, None, Some(&mut color_view))? };
+        let (depth_stencil_texture, depth_stencil_view) = create_depth_stencil_texture_and_view(device, width, height)?;
+        let resources = self.resources.replace(DirectXResources {
+            swap_chain,
+            render_target: Some(color),
+            render_target_view: color_view,
+            depth_stencil_texture,
+            depth_stencil_view,
+            viewport: D3D11_VIEWPORT { Width: width as f32, Height: height as f32, MaxDepth: 1.0, ..Default::default() },
+        });
+        let image = self.render_to_image(scene, WindowBackgroundAppearance::Opaque);
+        self.resources = resources;
+        if let (Some(devices), Some(resources)) = (&self.devices, &self.resources) {
+            unsafe {
+                devices.device_context.OMSetRenderTargets(
+                    Some(slice::from_ref(&resources.render_target_view)),
+                    resources.depth_stencil_view.as_ref(),
+                );
+                devices.device_context.RSSetViewports(Some(slice::from_ref(&resources.viewport)));
+            }
+        }
+        image
+    }
+
     fn set_viewport_depth_range(&self, minimum_depth: f32, maximum_depth: f32) -> Result<()> {
         let devices = self.devices.as_ref().context("devices missing")?;
         let resources = self.resources.as_ref().context("resources missing")?;

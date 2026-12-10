@@ -1780,6 +1780,15 @@ impl PlatformWindow for X11Window {
         self.0.callbacks.borrow_mut().button_layout_changed = Some(callback);
     }
 
+    fn render_to_image(&self, scene: &Scene) -> anyhow::Result<image::RgbaImage> {
+        self.render_to_image_at(scene, self.content_size().to_device_pixels(self.scale_factor()))
+    }
+
+    fn render_to_image_at(&self, scene: &Scene, size: Size<DevicePixels>) -> anyhow::Result<image::RgbaImage> {
+        self.0.state.borrow_mut().renderer.as_mut().context("X11 renderer unavailable")?
+            .render_to_image_at(scene, size)
+    }
+
     fn draw(&self, scene: &Scene) {
         let mut inner = self.0.state.borrow_mut();
         let inner = &mut *inner;

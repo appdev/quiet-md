@@ -16,6 +16,8 @@ use std::sync::Arc;
 
 /// How many documents 最近浏览 lists.
 const RECENT: usize = 20;
+/// Tags the search shows at most (the most used; while typing, the best matches).
+const TAGS_SHOWN: usize = 12;
 /// Body text kept for a hit's two-line summary.
 const SUMMARY_CHARS: usize = 160;
 /// The summary joins its blocks with three no-break spaces.
@@ -105,8 +107,56 @@ fn find_opt(hay: &str, lower: &str, q: &str, o: SearchOptions, mut from: usize) 
 /// anywhere in the document; text written without them (CJK) is one term.
 fn terms(q: &str) -> Vec<&str> {
     let mut ts: Vec<&str> = vec![];
-    for t in q.split_whitespace() { if !ts.contains(&t) { ts.push(t) } }
+    for t in q.split_whitespace() { if tag_term(t).is_none() && !ts.contains(&t) { ts.push(t) } }
     ts
+}
+
+/// A term naming a tag (`tag:读书`, `#读书`): the tag. Such terms filter by the
+/// pages' tags (`Entry::tags`) instead of matching words.
+fn tag_term(t: &str) -> Option<&str> {
+    t.strip_prefix("tag:").or_else(|| t.strip_prefix('#')).map(|g| g.trim_start_matches('#')).filter(|g| !g.is_empty())
+}
+
+/// `tags` has `t` (lowercase), or a tag nested under it (`读书/科幻` for `读书`).
+/// The tag being typed at the end of `raw` (the field's text): its last word after `#` or
+/// `tag:`, maybe empty. None once a space follows it.
+fn tag_prefix(raw: &str) -> Option<&str> {
+    if raw.ends_with(char::is_whitespace) { return None }
+    let last = raw.rsplit(char::is_whitespace).next()?;
+    last.strip_prefix("tag:").or_else(|| last.strip_prefix('#'))
+}
+
+/// The library's tags, each with how many pages carry it (ones a nested tag `a/b` counts under
+/// `a/b` alone), most used first; a tag differing only in case is one.
+fn tag_counts<'a>(tags: impl Iterator<Item = &'a [String]>) -> Vec<(String, usize)> {
+    let mut by: std::collections::HashMap<String, (String, usize)> = std::collections::HashMap::new();
+    for ts in tags { for t in ts { by.entry(t.to_lowercase()).or_insert_with(|| (t.clone(), 0)).1 += 1 } }
+    let mut v: Vec<(String, usize)> = by.into_values().collect();
+    v.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.to_lowercase().cmp(&b.0.to_lowercase())));
+    v
+}
+
+/// The tags `p` (typed after `#`) completes to: those starting with it, then those holding it.
+fn tag_matches(counts: &[(String, usize)], p: &str) -> Vec<(String, usize)> {
+    let p = p.to_lowercase();
+    let (mut a, mut b) = (vec![], vec![]);
+    for (t, n) in counts {
+        let l = t.to_lowercase();
+        if l == p { continue }
+        if l.starts_with(&p) { a.push((t.clone(), *n)) } else if l.contains(&p) { b.push((t.clone(), *n)) }
+    }
+    a.extend(b);
+    a
+}
+
+/// `raw` with the tag being typed (`tag_prefix`) replaced by `tag:<t>` and a space.
+fn complete_tag(raw: &str, t: &str) -> String {
+    let cut = raw.rfind(char::is_whitespace).map_or(0, |i| i + raw[i..].chars().next().map_or(1, char::len_utf8));
+    format!("{}tag:{t} ", &raw[..cut])
+}
+
+fn has_tag(tags: &[String], t: &str) -> bool {
+    tags.iter().any(|g| { let g = g.to_lowercase(); g == t || g.strip_prefix(t).is_some_and(|r| r.starts_with('/')) })
 }
 
 /// [`find_opt`] for whichever term of `q` comes first (the longer at a tie).
@@ -269,6 +319,9 @@ struct Folded {
     body_l: Option<Box<str>>,
     /// The title in 拼音, where it has Chinese (#563).
     spelling: Option<fdl_core::spell::Spelling>,
+    /// Its tags and 属性 aliases (an alias is found as the title is).
+    tags: Vec<String>,
+    aliases: Vec<String>,
 }
 
 impl Folded {
@@ -282,13 +335,15 @@ impl Folded {
             title_l: (title_l != e.title).then_some(title_l),
             body_l: (*body_l != *e.body).then(|| body_l.into()),
             spelling: fdl_core::spell::spelling(&e.title),
+            tags: e.tags.clone(),
+            aliases: e.aliases.clone(),
         }
     }
     fn title_l(&self) -> &str { self.title_l.as_deref().unwrap_or(&self.title) }
     fn body_l(&self) -> &str { self.body_l.as_deref().unwrap_or(&self.body) }
     /// Still describes `e`'s text.
     fn holds(&self, e: &Entry) -> bool {
-        self.id == e.id && self.title == e.title && (Arc::ptr_eq(&self.body, &e.body) || self.body == e.body)
+        self.id == e.id && self.title == e.title && self.tags == e.tags && self.aliases == e.aliases && (Arc::ptr_eq(&self.body, &e.body) || self.body == e.body)
     }
 }
 
@@ -348,15 +403,20 @@ impl SearchCache {
             // No toggle on: a plain `contains` on the lowercased text.
             let plain = o == SearchOptions::default();
             let ts = terms(q);
+            let tags: Vec<String> = q.split_whitespace().filter_map(tag_term).map(str::to_lowercase).collect();
             let hit = |text: &str, lower: &str, t: &str| if plain { lower.contains(t) } else { find_opt(text, lower, t, o, 0).is_some() };
             let (mut rows, mut body) = (vec![], vec![]);
             let mut in_title = vec![false; ts.len()];
             for (i, d) in self.docs.iter().enumerate() {
                 // A folder with a 正文 is found as that document (#357), not twice.
                 if entries[i].note.is_some() || twins[i] { continue; }
+                // `tag:读书`: only pages with that tag; with nothing else asked, all of them.
+                if !tags.iter().all(|t| has_tag(&d.tags, t)) { continue; }
+                if ts.is_empty() { rows.push(i); continue; }
                 // Every term, each in the title or the body (#467).
                 // A Chinese title by its 拼音 too, where case doesn't count, from two letters on (one would find most titles) (#563).
-                for (k, t) in ts.iter().enumerate() { in_title[k] = hit(&d.title, d.title_l(), t) || !o.case && t.len() > 1 && d.spelling.as_ref().is_some_and(|s| s.finds(t)) }
+                for (k, t) in ts.iter().enumerate() { in_title[k] = hit(&d.title, d.title_l(), t) || !o.case && t.len() > 1 && d.spelling.as_ref().is_some_and(|s| s.finds(t))
+                    || d.aliases.iter().any(|a| hit(a, &a.to_lowercase(), t)) }
                 if in_title.iter().all(|&b| b) {
                     rows.push(i)
                 } else if !o.title_only && ts.iter().zip(&in_title).all(|(t, &b)| b || hit(&d.body, d.body_l(), t)) {
@@ -417,6 +477,8 @@ pub(crate) fn file_glyph(m: &crate::store::Meta) -> &'static str {
 pub(crate) fn entry_icon(e: &Entry) -> Div {
     match &e.icon {
         _ if e.meta.named_by_file() => doc_icon_named(file_glyph(&e.meta)),
+        // a folder (a top-level one too) has the sidebar's folder glyph, not a page's
+        None if (e.meta.folder.is_some() && e.note.is_none()) || crate::shared_store::top_of_row(&e.id).is_some() => doc_icon_named("folder"),
         Some(em) => div().flex_none().size(px(24.)).mr(px(10.)).flex().items_center().justify_center().text_size(px(20.)).child(em.clone()),
         None => doc_icon(),
     }
@@ -730,6 +792,50 @@ impl Workspace {
             )
     }
 
+    /// The tags the search offers now: with nothing typed the most used ones, while a `#…` or
+    /// `tag:…` is typed those it completes to.
+    fn search_tags(&self, cx: &App) -> Option<Vec<(String, usize)>> {
+        let raw = self.search.read(cx).text.clone();
+        let twins = self.store.twins(&self.entries, &self.store.active_top().unwrap_or_default());
+        let counts = || tag_counts(self.entries.iter().zip(&twins).filter(|(e, t)| !**t && e.note.is_none()).map(|(e, _)| e.tags.as_slice()));
+        let list: Vec<_> = if raw.trim().is_empty() { counts().into_iter().take(TAGS_SHOWN).collect() } else { tag_matches(&counts(), tag_prefix(&raw)?).into_iter().take(TAGS_SHOWN).collect() };
+        (!list.is_empty()).then_some(list)
+    }
+
+    /// Take tag `t`: the search becomes for it (the word being typed, or added at the end).
+    pub(crate) fn search_take_tag(&mut self, t: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let raw = self.search.read(cx).text.clone();
+        let next = if tag_prefix(&raw).is_some() { complete_tag(&raw, t) } else if raw.trim().is_empty() { format!("tag:{t} ") } else { format!("{} tag:{t} ", raw.trim_end()) };
+        self.search.update(cx, |s, cx| s.set_text(&next, cx));
+        window.focus(&self.search.focus_handle(cx), cx);
+        self.search_sel = self.default_search_sel(cx);
+        self.search_scroll.set_offset(point(px(0.), px(0.)));
+        cx.notify();
+    }
+
+    /// Tab in the field: a tag being typed completes to the first it can be.
+    pub(crate) fn search_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if tag_prefix(&self.search.read(cx).text).is_none() { return }
+        if let Some(list) = self.search_tags(cx) && let Some((t, _)) = list.first() { let t = t.clone(); self.search_take_tag(&t, window, cx) }
+    }
+
+    /// The 标签 section over the results: a chip per tag, how many pages beside it; a click
+    /// searches for it.
+    fn search_tag_section(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let list = self.search_tags(cx)?;
+        let mut chips = div().flex().flex_wrap().gap(px(6.)).px(px(12.)).pb(px(8.));
+        for (i, (t, n)) in list.into_iter().enumerate() {
+            let tag = t.clone();
+            chips = chips.child(div().id(("search-tag", i)).flex().items_center().gap(px(4.)).cursor_pointer()
+                .on_mouse_down(MouseButton::Left, cx.listener(move |w, _, window, cx| { cx.stop_propagation(); w.search_take_tag(&tag, window, cx) }))
+                .child(crate::design::Badge::chip(format!("#{t}"), crate::editor::props::slot(&t)))
+                .child(div().text_size(px(11.)).text_color(Theme::text_caption()).child(n.to_string())));
+        }
+        Some(div().flex_none().flex().flex_col()
+            .child(div().flex_none().h(px(36.)).pt(px(2.)).px(px(12.)).flex().items_center().text_size(px(12.)).line_height(px(18.)).text_color(Theme::text_caption()).child(crate::settings::tr("标签", "Tags")))
+            .child(chips))
+    }
+
     pub(crate) fn render_search(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         if !self.search_open {
             return None;
@@ -739,6 +845,8 @@ impl Workspace {
         let o = self.search_options();
         let has_text = !self.search.read(cx).text.is_empty();
         let results = self.search_items(&q);
+        // over the list, not scrolling with it (the rows' heights and positions stay the list's own)
+        let tags = self.search_tag_section(cx).map(|d| d.border_b_1().border_color(Theme::line_divider()));
         let vh = f32::from(window.viewport_size().height);
         let dialog_h = 630f32.min(vh - 120.).max(200.);
 
@@ -879,6 +987,7 @@ impl Workspace {
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(input)
             .child(Separator::new())
+            .children(tags)
             // The thumb sits in the list's right padding (`make_room`), over no row.
             .child(div().flex_1().min_h_0().relative().flex().flex_col().child(list).child(self.folder_page.search_scrollbar.render(&self.search_scroll)))
             .child(footer);
@@ -936,15 +1045,18 @@ impl Workspace {
             let title = display_title(&e.title);
             let title_hit = find_ci(&title, &q);
             let line = (!q.is_empty()).then(|| snippet(&e.body, &q, o)).flatten().map(|(t, _)| t)
-                .unwrap_or_else(|| crate::localized_format!("我在 {}修改过", "Modified {}", format_visit(e.meta.modified)));
+                // As `extra_line`: no modified time (a top-level folder, a folder never written) says when it was
+                // opened, else nothing, never 1970 (#624).
+                .unwrap_or_else(|| if e.meta.modified > 0 { crate::localized_format!("我在 {}修改过", "Modified {}", format_visit(e.meta.modified)) }
+                    else if e.meta.opened > 0 { crate::localized_format!("你在 {}打开过", "Opened {}", format_visit(e.meta.opened)) } else { String::new() });
             list = list.child(div().id(("search-hit", ix)).flex_none().h(px(PHONE_ROW_H)).pl(px(16.)).flex().items_center().gap(px(12.)).cursor_pointer()
                 .on_click(cx.listener(move |w, _, window, cx| w.pick_search(ix, window, cx)))
                 .child(entry_icon(e))
                 .child(div().flex_1().min_w_0().h_full().pr(px(16.)).flex().flex_col().justify_center().border_b_1().border_color(Theme::line_divider())
                     .child(div().text_size(px(16.)).line_height(px(22.)).text_color(Theme::text()).overflow_hidden().whitespace_nowrap().text_ellipsis()
                         .child(ui_text(title).hits(title_hit.into_iter().collect(), crate::design::color::foreground())))
-                    .child(div().text_size(px(13.)).line_height(px(18.)).text_color(Theme::text_caption()).overflow_hidden().whitespace_nowrap().text_ellipsis()
-                        .child(ui_text(line)))));
+                    .when(!line.is_empty(), |d| d.child(div().text_size(px(13.)).line_height(px(18.)).text_color(Theme::text_caption()).overflow_hidden().whitespace_nowrap().text_ellipsis()
+                        .child(ui_text(line))))));
         }
         // To the window's bottom edge, behind the keyboard too (its round corners show the page).
         let page = div().id("search-page").w(px(vw)).h(px(vh)).pt(px(top)).pb(px(keyboard)).flex().flex_col().bg(Theme::bg_body())
@@ -958,11 +1070,11 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests {
-    use super::{SearchCache, SearchOptions, body_hit, find_all, hit_anchor, hit_line, more_hits, snippet};
+    use super::{SearchCache, SearchOptions, body_hit, find_all, hit_anchor, hit_line, more_hits, snippet, complete_tag, tag_counts, tag_matches, tag_prefix};
     use crate::store::Entry;
 
     fn entry(id: &str, title: &str, body: &str) -> Entry {
-        Entry { id: id.into(), meta: Default::default(), title: title.into(), icon: None, body: body.into(), reminders: vec![], links: vec![], note: None, top: String::new() }
+        Entry { id: id.into(), meta: Default::default(), title: title.into(), icon: None, body: body.into(), reminders: vec![], links: vec![], note: None, top: String::new(), tags: vec![], aliases: vec![] }
     }
 
     /// The pre-#332 ranking: lowercase each title, then each body.
@@ -1009,6 +1121,39 @@ mod tests {
         let twins = vec![false, false, false, false, true, false];
         assert_eq!(cache.rows(&entries, "apple", twins).rows, [1, 0, 2, 5]);
         assert_eq!(cache.rows(&entries, "apple", vec![false; entries.len()]).rows, [1, 4, 0, 2, 5]);
+    }
+
+    /// `tag:读书` and `#读书` keep the pages with that tag (or one nested under
+    /// it); a page is found by its 属性 aliases as by its title.
+    #[test]
+    fn tags_complete() {
+        let counts = tag_counts([vec!["读书".to_string(), "科幻".into()], vec!["读书/笔记".into(), "Read".into()], vec!["读书".into(), "read".into()]].iter().map(|v| v.as_slice()));
+        assert_eq!(counts.iter().find(|(t, _)| t == "读书").unwrap().1, 2);
+        assert_eq!(counts.last().unwrap().1, 1);
+        assert_eq!(counts.iter().find(|(t, _)| t.eq_ignore_ascii_case("read")).unwrap().1, 2);
+        assert_eq!(tag_prefix("科幻 #读"), Some("读"));
+        assert_eq!(tag_prefix("tag:"), Some(""));
+        assert_eq!(tag_prefix("#读 "), None);
+        assert_eq!(tag_prefix("读"), None);
+        assert_eq!(tag_matches(&counts, "读").iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>(), ["读书", "读书/笔记"]);
+        assert_eq!(tag_matches(&counts, "笔记")[0].0, "读书/笔记");
+        assert_eq!(complete_tag("小说 #读", "读书"), "小说 tag:读书 ");
+        assert_eq!(complete_tag("tag:科", "科幻"), "tag:科幻 ");
+    }
+
+    #[test]
+    fn tags_filter_and_aliases_find() {
+        let mut entries = vec![entry("a", "三体", "科幻小说"), entry("b", "笔记", "读书 心得"), entry("c", "其他", "读书")];
+        entries[0].tags = vec!["读书/科幻".into()];
+        entries[1].tags = vec!["读书".into()];
+        entries[0].aliases = vec!["Three Body".into()];
+        let mut cache = SearchCache::default();
+        let none = vec![false; 3];
+        assert_eq!(cache.rows(&entries, "tag:读书", none.clone()).rows, [0, 1]);
+        assert_eq!(cache.rows(&entries, "#读书/科幻", none.clone()).rows, [0]);
+        assert_eq!(cache.rows(&entries, "#读书 心得", none.clone()).rows, [1]);
+        assert_eq!(cache.rows(&entries, "three", none.clone()).rows, [0]);
+        assert_eq!(cache.rows(&entries, "tag:无", none).rows, Vec::<usize>::new());
     }
 
     #[test]

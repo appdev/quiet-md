@@ -407,6 +407,17 @@ impl DirectWriteState {
             let res = maybe!({
                 let font_face_ref = unsafe { font.GetFontFaceReference(index).log_err()? };
                 let font_face = unsafe { font_face_ref.CreateFontFace().log_err()? };
+                // quiet.md: synthetic bold for bold text in a family whose heaviest face is well
+                // short of it (霞鹜文楷 stops at Medium; 小赖, 朱雀仿宋 have only a Regular), as
+                // the macOS side does (gpui_apple `embolden`) and Word and browsers do.
+                let font_face = unsafe {
+                    let sims = font_face.GetSimulations();
+                    if weight.0 >= font_face.GetWeight().0 as f32 + 150. && (sims.0 & DWRITE_FONT_SIMULATIONS_BOLD.0) == 0 {
+                        font_face_ref.CreateFontFaceWithSimulations(DWRITE_FONT_SIMULATIONS(sims.0 | DWRITE_FONT_SIMULATIONS_BOLD.0)).log_err().unwrap_or(font_face)
+                    } else {
+                        font_face
+                    }
+                };
                 let direct_write_features =
                     unsafe { Self::generate_font_features(factory, features).log_err()? };
                 let fallbacks = fallbacks.as_ref().and_then(|fallbacks| {
@@ -1733,10 +1744,14 @@ fn font_face_to_font(font_face: &IDWriteFontFace3, locale: &HSTRING) -> Option<F
     let family_name = get_name(localized_family_name, locale).log_err()?;
     let weight = unsafe { font_face.GetWeight() };
     let style = unsafe { font_face.GetStyle() };
+    // quiet.md: a face DirectWrite emboldened (bold text in a family with no bold face) is
+    // bold, so the face found for it is emboldened too (`make_font_from_font_collection`).
+    let bold = unsafe { font_face.GetSimulations().0 & DWRITE_FONT_SIMULATIONS_BOLD.0 != 0 };
+    let weight = font_weight_from_dwrite(weight);
     Some(Font {
         family: family_name.into(),
         features: FontFeatures::default(),
-        weight: font_weight_from_dwrite(weight),
+        weight: if bold { FontWeight(weight.0.max(FontWeight::BOLD.0)) } else { weight },
         style: font_style_from_dwrite(style),
         fallbacks: None,
     })

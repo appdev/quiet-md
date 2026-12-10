@@ -269,7 +269,7 @@ impl Editor {
         if touch && !(self.core.sel.head.block == TITLE && self.focus.is_focused(window)) { return None }
         Some(
             div()
-                .when(!touch, |d| d.absolute().top(px(20.)))
+                .when(!touch, |d| d.absolute().top(self.header_overlap + px(20.)))
                 .when(touch, |d| d.mb(px(8.)))
                 // optically flush: the first glyph, not the ghost's box, lines up with the title;
                 // the hover fill may stand out to the left (the ghost's px-2)

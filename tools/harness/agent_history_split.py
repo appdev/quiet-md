@@ -4,12 +4,12 @@ docs/design/tabs-and-splits.md), in a temporary library: 周报 open left and ri
 the left pane while Claude Code rewrites the same paragraph; the save merges, both panes take the
 merge and show the conflict bar; 保留我的 in the left pane settles it and the bar leaves both.
 The folder answered 不用 beforehand, so no question comes up. Needs a build with
-`--features devtools` and the `quiet` CLI beside it. Shots stay in the printed folder
+`--features devtools` and the `qingyu` CLI beside it. Shots stay in the printed folder
 (`HISTORY_SHOTS` names it); `KEEP_AT` overrides where 保留我的 is clicked."""
 import json, os, subprocess, sys, tempfile, threading, time
 
 repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-quiet = os.path.join(repo, 'target', 'release', 'quiet')
+qingyu = os.path.join(repo, 'target', 'release', 'qingyu')
 work = os.environ.get('HISTORY_SHOTS') or tempfile.mkdtemp(prefix='quiet-history-split-')
 src = os.path.join(work, 'src', 'Notes')
 os.makedirs(src, exist_ok=True)
@@ -19,8 +19,8 @@ def cli(home, agent, *args):
     env = {k: v for k, v in os.environ.items() if not k.startswith(('CLAUDE', 'CODEX', 'CURSOR', 'GEMINI', 'QUIET_'))}
     env['QUIET_MD_HOME'] = home
     env.update({'claude': {'CLAUDECODE': '1'}, 'none': {}}[agent])
-    r = subprocess.run([quiet, *args], env=env, capture_output=True, text=True)
-    print('$ quiet', *args, '→', r.returncode, (r.stdout + r.stderr).strip()[:300])
+    r = subprocess.run([qingyu, *args], env=env, capture_output=True, text=True)
+    print('$ qingyu', *args, '→', r.returncode, (r.stdout + r.stderr).strip()[:300])
 
 cli(src, 'claude', 'new', '周报', '--md', '本周完成了同步引擎的重写。\n\n下周计划：发布 0.3。')
 # 不用 for this folder: the question stays away, the merge is what is looked at

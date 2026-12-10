@@ -165,7 +165,7 @@ pub fn language_name(tag: &str) -> String {
         "nl" => "Nederlands", "sv" => "Svenska", "da" => "Dansk", "nb" | "no" => "Norsk bokmål", "nn" => "Norsk nynorsk",
         "fi" => "Suomi", "pl" => "Polski", "cs" => "Čeština", "sk" => "Slovenčina", "hu" => "Magyar", "ro" => "Română",
         "tr" => "Türkçe", "ru" => "Русский", "uk" => "Українська", "bg" => "Български", "el" => "Ελληνικά", "he" => "עברית",
-        "ar" => "العربية", "fa" => "فارسی", "hi" => "हिन्दी", "ko" => "한국어", "vi" => "Tiếng Việt", "id" => "Bahasa Indonesia",
+        "ar" => "العربية", "ars" => "العربية النجدية", "fa" => "فارسی", "hi" => "हिन्दी", "ko" => "한국어", "vi" => "Tiếng Việt", "id" => "Bahasa Indonesia",
         "ms" => "Bahasa Melayu", "ca" => "Català", "hr" => "Hrvatski", "sr" => "Српски", "sl" => "Slovenščina", "lt" => "Lietuvių",
         "lv" => "Latviešu", "et" => "Eesti", "is" => "Íslenska", "ga" => "Gaeilge", "cy" => "Cymraeg", "eu" => "Euskara", "gl" => "Galego",
         "af" => "Afrikaans", "sw" => "Kiswahili", "th" => "ไทย", "bn" => "বাংলা", "ta" => "தமிழ்", "te" => "తెలుగు", "mr" => "मराठी",

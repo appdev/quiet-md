@@ -77,11 +77,10 @@ fn back_to_options(v: &mut TableView, window: &mut Window, cx: &mut Context<Tabl
 /// Change a select field's options (one undo step).
 pub(crate) fn edit_option(v: &mut TableView, fid: FieldId, cx: &mut Context<TableView>, f: impl FnOnce(&mut Vec<SelectOption>)) {
     let tid = v.table;
-    v.edit(cx, |d| {
-        let Some(mut field) = d.base.table(tid).and_then(|t| t.field(fid)).cloned() else { return };
-        f(&mut field.opts.options);
-        d.change_field(tid, field);
-    });
+    let Some(mut field) = v.state.read(cx).doc.base.table(tid).and_then(|t| t.field(fid)).cloned() else { return };
+    f(&mut field.opts.options);
+    // a 文件夹表's option renamed or taken away rewrites the pages that have it: asked first
+    v.edit_pages(crate::settings::tr("修改选项", "Change option"), false, cx, move |d| { d.change_field(tid, field.clone()); });
 }
 
 /// The id of the option named `name`, added when the field has none such.
@@ -185,54 +184,27 @@ pub(crate) fn select_popup(v: &TableView, t: &Table, rec: RecId, fid: FieldId, e
         .into_any_element()
 }
 
-/// 日期's month calendar (weeks start on Monday): today ringed, the cell's day filled.
+/// 日期's month calendar (`design::Calendar`, weeks start on Monday), 今天 and 清除 under it.
 pub(crate) fn date_popup(_v: &TableView, t: &Table, rec: RecId, fid: FieldId, year: i64, month: u32, cx: &Context<TableView>) -> AnyElement {
     let cur = t.record(rec).and_then(|r| match r.get(fid) { Value::Date(d) => Some(*d), _ => None });
     let cur_day = cur.map(|d| { let (y, m, d, ..) = field::date_parts(d); (y, m, d) });
     let time = cur.map(|d| { let (.., h, mi) = field::date_parts(d); (h, mi) }).unwrap_or((0, 0));
-    let (ty, tm, td, ..) = field::date_parts(field::today());
-    let nav = |id: &'static str, glyph: &'static str, by: i32| mini_btn(id, glyph)
-        .on_click(cx.listener(move |v, _, _, cx| {
-            if let Some((_, Popup::Date { year, month, .. })) = v.popup.as_mut() {
-                let m = *month as i32 - 1 + by;
-                *year += m.div_euclid(12) as i64;
-                *month = m.rem_euclid(12) as u32 + 1;
-            }
-            cx.notify();
-        }));
+    let ent = cx.entity();
     let set = move |v: &mut TableView, value: Value, window: &mut Window, cx: &mut Context<TableView>| {
         let tid = v.table;
         v.edit(cx, |d| d.set_cells(tid, vec![(rec, fid, value)]));
         v.close_popup(window, cx);
     };
-    let first = crate::time::weekday(year, month, 1) as i64;
-    let days = crate::time::days_in_month(year, month) as i64;
-    let mut grid = div().px(px(12.)).flex().flex_col().gap(px(2.));
-    grid = grid.child(div().flex().children(["一", "二", "三", "四", "五", "六", "日"].into_iter().map(|w| div().size(px(32.)).flex().items_center().justify_center().text_size(px(12.)).text_color(Theme::text_placeholder()).child(w))));
-    for week in 0..((first + days + 6) / 7) {
-        let mut row = div().flex();
-        for wd in 0..7 {
-            let d = week * 7 + wd - first + 1;
-            if d < 1 || d > days { row = row.child(div().size(px(32.))); continue; }
-            let d = d as u32;
-            let (today, on) = ((year, month, d) == (ty, tm, td), cur_day == Some((year, month, d)));
-            row = row.child(div().id(("tb-day", d as usize)).size(px(32.)).flex().items_center().justify_center().cursor_control()
-                .child(div().size(px(28.)).rounded_full().flex().items_center().justify_center()
-                    .when(on, |x| x.bg(crate::design::color::primary()).text_color(crate::design::color::primary_foreground()))
-                    .when(today && !on, |x| x.border_1().border_color(crate::design::color::foreground()).text_color(crate::design::color::foreground()))
-                    .when(!on, |x| x.hover(|s| s.bg(Theme::fill_hover())))
-                    .child(format!("{d}")))
-                .on_click(cx.listener(move |v, _, window, cx| set(v, Value::Date(field::date_ms(year, month, d, time.0, time.1)), window, cx))));
-        }
-        grid = grid.child(row);
-    }
-    close_on_out(crate::design::Popover::new("tb-date").w(px(248.)).py(px(10.)), cx)
-        .child(div().px(px(12.)).pb(px(6.)).flex().items_center()
-            .child(div().flex_1().text_size(px(14.)).child(format!("{year}年{month}月")))
-            .child(nav("tb-date-prev", "chevron-left", -1)).child(nav("tb-date-next", "chevron-right", 1)))
-        .child(grid)
+    let calendar = crate::design::Calendar::new("tb-date-cal", year, month).monday_first().selected(cur_day)
+        .on_month({ let ent = ent.clone(); move |y, m, _, cx| ent.update(cx, |v, cx| {
+            if let Some((_, Popup::Date { year, month, .. })) = v.popup.as_mut() { (*year, *month) = (y, m) }
+            cx.notify();
+        }) })
+        .on_pick(move |(y, m, d), window, cx| ent.update(cx, |v, cx| set(v, Value::Date(field::date_ms(y, m, d, time.0, time.1)), window, cx)));
+    close_on_out(crate::design::Popover::new("tb-date").w(px(crate::design::calendar::W)).p_0(), cx)
+        .child(calendar)
         .child(menu_rule())
-        .child(div().px(px(12.)).flex().items_center().justify_between()
+        .child(div().px(px(12.)).py(px(8.)).flex().items_center().justify_between()
             .child(crate::design::Button::ghost("tb-date-today").sized(crate::design::ButtonSize::Xs).label(crate::settings::label("今天")).on_click(cx.listener(move |v, _, window, cx| set(v, Value::Date(field::today()), window, cx))))
             .child(crate::design::Button::ghost("tb-date-clear").sized(crate::design::ButtonSize::Xs).label(crate::settings::label("清除")).on_click(cx.listener(move |v, _, window, cx| set(v, Value::Empty, window, cx)))))
         .into_any_element()

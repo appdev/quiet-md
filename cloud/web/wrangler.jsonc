@@ -1,17 +1,4 @@
-// Worker "web": app.quiet.md (staging: staging.app.quiet.md). Pages for
-// people (sign-in, account, privacy, terms, status), Google's redirect for
-// the web client, and the web client (§12): its files are static assets in
-// public/ (built by web/build-cloud.sh, not in git), those in a/ (named by
-// content) and sw.js served by the edge without the Worker, and its `/v1/*`
-// requests go on to the api Worker unchanged (the API_WORKER binding), so
-// they carry this site's session cookie.
-//
-// It reads sessions from the shared D1 and does everything else through the
-// api Worker's `Internal` entrypoint (a service binding, never reachable
-// from the Internet). GOOGLE_WEB_CLIENT_ID is the "Quiet web" OAuth client
-// (public); its secret goes in with
-// `wrangler secret put GOOGLE_WEB_CLIENT_SECRET -c web/wrangler.jsonc --env <env>`.
-// Until both are set the sign-in page says so instead of offering Google.
+// Static account UI. This Worker has no database or API bindings.
 {
   "$schema": "../node_modules/wrangler/config-schema.json",
   "name": "quiet-web",
@@ -19,28 +6,14 @@
   "compatibility_date": "2026-08-01",
   "observability": { "enabled": true },
   "env": {
-    "dev": {
-      "name": "quiet-web-dev",
-      "vars": { "ENVIRONMENT": "dev", "API": "http://localhost:8787", "GOOGLE_WEB_CLIENT_ID": "314653000605-98hl6bdas5pa6t4ad6molvkcujpq9set.apps.googleusercontent.com", "APPLE_SERVICES_ID": "com.s1dashu.quietmd.web" },
-      "d1_databases": [{ "binding": "DB", "database_name": "quiet-accounts", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "../migrations" }],
-      "services": [{ "binding": "INTERNAL", "service": "quiet-api-dev", "entrypoint": "Internal" }, { "binding": "API_WORKER", "service": "quiet-api-dev" }],
-      "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": ["/*", "!/a/*", "!/sw.js"], "html_handling": "none" }
-    },
+    "dev": { "name": "quiet-web-dev" },
     "staging": {
       "name": "quiet-web-staging",
-      "routes": [{ "pattern": "staging.app.quiet.md", "custom_domain": true }],
-      "vars": { "ENVIRONMENT": "staging", "API": "https://staging.api.quiet.md", "GOOGLE_WEB_CLIENT_ID": "314653000605-98hl6bdas5pa6t4ad6molvkcujpq9set.apps.googleusercontent.com", "APPLE_SERVICES_ID": "com.s1dashu.quietmd.web" },
-      "d1_databases": [{ "binding": "DB", "database_name": "quiet-accounts-staging", "database_id": "d2b4fd88-b427-4672-b2f3-28a1a4522592", "migrations_dir": "../migrations" }],
-      "services": [{ "binding": "INTERNAL", "service": "quiet-api-staging", "entrypoint": "Internal" }, { "binding": "API_WORKER", "service": "quiet-api-staging" }],
-      "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": ["/*", "!/a/*", "!/sw.js"], "html_handling": "none" }
+      "routes": [{ "pattern": "staging.app.quiet.md", "custom_domain": true }]
     },
     "prod": {
       "name": "quiet-web",
-      "routes": [{ "pattern": "app.quiet.md", "custom_domain": true }],
-      "vars": { "ENVIRONMENT": "prod", "API": "https://api.quiet.md", "GOOGLE_WEB_CLIENT_ID": "314653000605-98hl6bdas5pa6t4ad6molvkcujpq9set.apps.googleusercontent.com", "APPLE_SERVICES_ID": "com.s1dashu.quietmd.web" },
-      "d1_databases": [{ "binding": "DB", "database_name": "quiet-accounts", "database_id": "2938eafe-1a50-4443-ad9a-808a9e66668c", "migrations_dir": "../migrations" }],
-      "services": [{ "binding": "INTERNAL", "service": "quiet-api", "entrypoint": "Internal" }, { "binding": "API_WORKER", "service": "quiet-api" }],
-      "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": ["/*", "!/a/*", "!/sw.js"], "html_handling": "none" }
+      "routes": [{ "pattern": "app.quiet.md", "custom_domain": true }]
     }
   }
 }

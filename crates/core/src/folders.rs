@@ -90,7 +90,7 @@ impl Store {
             for k in kids { self.copy_into(&k, (note.as_deref() == Some(&k)).then_some(title), Some(&new), copies)?; }
             return Ok(new);
         }
-        #[cfg(not(target_family = "wasm"))]
+        #[cfg(any(not(target_family = "wasm"), feature = "web-library"))]
         if m.kind == DocKind::Table {
             let own = title.map_or_else(|| stem_of(base_name(&m.rel)).to_string(), str::to_string);
             let new = self.copy_table_in(id, &own, parent)?;
@@ -107,7 +107,7 @@ impl Store {
             let front = self.front_matter_of(id);
             self.create_markdown_in(&doc, &front, parent)?
         } else { self.create_from_in(&doc, parent)? };
-        if !m.width.is_standard() { self.set_width(&new, m.width)?; }
+        if let Some(w) = m.width { self.set_width(&new, w)?; }
         copies.push((id.to_string(), new.clone()));
         Ok(new)
     }
@@ -127,7 +127,7 @@ impl Store {
             let (Some(o), Some(m)) = (self.index.get(old), self.index.get(new)) else { continue };
             if m.folder.is_some() { continue; }
             let (was, dir) = (parent_rel(&o.rel).to_string(), parent_rel(&m.rel).to_string());
-            #[cfg(not(target_family = "wasm"))]
+            #[cfg(any(not(target_family = "wasm"), feature = "web-library"))]
             if m.kind == DocKind::Table {
                 // A 笔记 cell is a path from the table's file, as the original's.
                 let r = crate::table::sqlite::rewrite_notes(&self.path(new), |href| {

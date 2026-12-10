@@ -67,6 +67,23 @@ gpui = { path = "../gpui", default-features = false }
 gpui_util = { path = "../gpui_util" }
 gpui_wgpu = { path = "../gpui_wgpu", optional = true, features = ["font-kit"] }
 http_client = { path = "../http_client" }
+image = { version = "0.25.1", default-features = false, features = [
+    "bmp",
+    "dds",
+    "exr",
+    "ff",
+    "gif",
+    "hdr",
+    "ico",
+    "jpeg",
+    "png",
+    "pnm",
+    "qoi",
+    "rayon",
+    "tga",
+    "tiff",
+    "webp",
+] }
 libc = "0.2"
 log = { version = "0.4", default-features = false, features = ["std"] }
 parking_lot = "0.12.1"

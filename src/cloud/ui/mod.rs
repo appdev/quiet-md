@@ -71,8 +71,6 @@ pub enum Act {
     Download(String, String),
     /// Bring the cloud folder here, in 文稿, in one click.
     SyncHere(String, String),
-    /// Ask, then remove the folder's library from the cloud (key, name).
-    RemoveFromCloud(String, String),
     /// A phone's folder that no longer syncs (key, name): off the list, its files stay in the Files app.
     RemoveHere(String, String),
     /// Pause (true) or resume a first upload or download.
@@ -84,6 +82,13 @@ pub enum Act {
     Reveal(String, String),
     /// Get the new version of Quiet.
     Update,
+    /// Sync with QingYu Cloud (vault-v2 E2EE).
+    #[cfg(not(target_family = "wasm"))]
+    #[cfg_attr(mobile, allow(dead_code))]
+    UseQingYu,
+    #[cfg(not(target_family = "wasm"))]
+    #[cfg_attr(mobile, allow(dead_code))]
+    UseS3,
 }
 
 /// Where a piece sends its acts.
@@ -294,9 +299,12 @@ impl Workspace {
             Act::StartExport(history) => Cloud::start_export(history, cx),
             Act::DownloadExport(id) => Cloud::download_export(&id, cx),
             Act::DeleteAccount => if let AccountState::SignedIn { email, .. } = &Cloud::status(cx).account { self.confirm = Some(crate::app::Confirm::DeleteAccount(email.clone())) },
-            Act::RemoveFromCloud(key, name) => self.confirm = Some(crate::app::Confirm::RemoveFromCloud(key, name)),
             Act::RemoveHere(key, name) => self.confirm = Some(crate::app::Confirm::RemoveFolder(key, name)),
             Act::Pause(key, paused) => Cloud::pause(&key, paused, cx),
+            #[cfg(not(target_family = "wasm"))]
+            Act::UseQingYu => { self.qingyu.tab = Some(crate::qingyu::ui::SyncTab::QingYu); cx.notify(); }
+            #[cfg(not(target_family = "wasm"))]
+            Act::UseS3 => self.open_s3_tab(cx),
             Act::SyncNow(key) => Cloud::sync_now(Some(&key), cx),
             Act::Merge(key) => Cloud::merge_first(&key, cx),
             Act::Reveal(key, path) => {

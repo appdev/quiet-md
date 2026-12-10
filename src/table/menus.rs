@@ -212,6 +212,7 @@ fn field_menu(v: &TableView, t: &Table, view: &View, fid: FieldId, pos: Point<Pi
     let primary = at == 0;
     let title = t.fields.first().map(|f| f.id);
     let picked: Vec<FieldId> = if v.col_sel.len() > 1 && v.col_sel.contains(&fid) { v.col_sel.clone() } else { vec![fid] }.into_iter().filter(|f| Some(*f) != title).collect();
+    let folder = v.state.read(cx).folder.is_some();
     let frozen_here = cols.frozen == col + 1;
     // 自动换行 for this column, or all the selected ones with it (the title too)
     let wrap_cols: Vec<FieldId> = if v.col_sel.len() > 1 && v.col_sel.contains(&fid) { v.col_sel.clone() } else { vec![fid] };
@@ -258,8 +259,19 @@ fn field_menu(v: &TableView, t: &Table, view: &View, fid: FieldId, pos: Point<Pi
         .when(!picked.is_empty(), |d| { let (n, hide, del) = (picked.len(), picked.clone(), picked.clone()); d
             .child(menu_item("tb-fm-hide", "eye", if n > 1 { crate::localized_format!("隐藏 {n} 个字段", "Hide {n} fields") } else { label("隐藏字段/列") }, false)
                 .on_click(cx.listener(move |v, _, window, cx| { let ids = hide.clone(); v.edit_view(cx, |view| view.opts.hidden.extend(ids)); v.col_sel.clear(); close(v, window, cx); })))
-            .child(menu_item("tb-fm-del", "bin", if n > 1 { crate::localized_format!("删除 {n} 个字段", "Delete {n} fields") } else { label("删除字段/列") }, true)
-                .on_click(cx.listener(move |v, _, window, cx| { close(v, window, cx); notes::remove_fields(v, del.clone(), window, cx); }))) })
+            // a 文件夹表's column is a property of its pages: hiding it leaves them be, this takes it out of every one
+            .child(menu_item("tb-fm-del", "bin", match (folder, n > 1) {
+                    (true, true) => crate::localized_format!("从所有文档删除这 {n} 个属性", "Delete these {n} properties from all documents"),
+                    (true, false) => crate::settings::tr("从所有文档删除这个属性", "Delete this property from all documents").into(),
+                    (false, true) => crate::localized_format!("删除 {n} 个字段", "Delete {n} fields"),
+                    (false, false) => label("删除字段/列"),
+                }, true)
+                .on_click(cx.listener(move |v, _, window, cx| {
+                    close(v, window, cx);
+                    if !folder { return notes::remove_fields(v, del.clone(), window, cx) }
+                    let (tid, ids) = (v.table, del.clone());
+                    v.edit_pages(crate::settings::tr("从所有文档删除属性", "Delete from all documents"), true, cx, move |d| { d.remove_fields(tid, &ids); });
+                }))) })
         .into_any_element()
 }
 

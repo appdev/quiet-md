@@ -28,7 +28,6 @@ use crate::design::Pointer;
 const PREVIEW_MAX_W: f32 = 818.;
 /// New attachments open as 预览视图 under these sizes (documents, video).
 const DOC_PREVIEW_MAX: u64 = 10 << 20;
-const VIDEO_PREVIEW_MAX: u64 = 100 << 20;
 /// Cards in the page stay crisp: radius 5 with a 1pt hairline.
 const RADIUS: f32 = 5.;
 
@@ -182,6 +181,8 @@ pub(super) struct FileUi {
     bars: Rc<RefCell<HashMap<BlockId, Bounds<Pixels>>>>,
     muted: bool,
     ticking: bool,
+    /// The attachment a click opened last, and when: the double click's second click opens it once.
+    opened: std::cell::Cell<Option<(BlockId, web_time::Instant)>>,
 }
 
 impl FileUi {
@@ -196,6 +197,7 @@ impl FileUi {
             bars: Rc::default(),
             muted: false,
             ticking: false,
+            opened: Default::default(),
         }
     }
 
@@ -271,6 +273,16 @@ fn first_png(dir: &Path) -> Option<PathBuf> {
     fdl_core::vfs::read_dir(dir).ok()?.flatten().map(|e| e.path()).find(|p| p.extension().is_some_and(|e| e == "png"))
 }
 
+/// Windows: the Shell's own thumbnail (a video's frame, a PDF's first page), as the Explorer shows it.
+#[cfg(target_os = "windows")]
+fn make_thumb(p: &Path) -> Option<PathBuf> {
+    let dir = thumb_dir(p);
+    let _ = fdl_core::vfs::create_dir_all(&dir);
+    let out = dir.join("thumb.png");
+    shell_thumb::save(p, &out, 1200).then_some(out)
+}
+
+#[cfg(not(target_os = "windows"))]
 fn make_thumb(p: &Path) -> Option<PathBuf> {
     let dir = thumb_dir(p);
     let _ = fdl_core::vfs::create_dir_all(&dir);
@@ -283,6 +295,55 @@ fn make_thumb(p: &Path) -> Option<PathBuf> {
         .stderr(std::process::Stdio::null())
         .status();
     first_png(&dir)
+}
+
+/// The Shell's thumbnail of a file (`IShellItemImageFactory`, thumbnails only, never the type's
+/// icon), written as a PNG.
+#[cfg(target_os = "windows")]
+mod shell_thumb {
+    use std::os::windows::ffi::OsStrExt;
+    use std::path::Path;
+    use windows::Win32::Foundation::SIZE;
+    use windows::Win32::Graphics::Gdi::{BI_RGB, BITMAP, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, DeleteObject, GetDC, GetDIBits, GetObjectW, HGDIOBJ, ReleaseDC};
+    use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
+    use windows::Win32::UI::Shell::{IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF_BIGGERSIZEOK, SIIGBF_THUMBNAILONLY};
+    use windows::core::PCWSTR;
+
+    pub fn save(p: &Path, out: &Path, max: i32) -> bool {
+        let Some((w, h, px)) = (unsafe { pixels(p, max) }) else { return false };
+        image::save_buffer(out, &px, w, h, image::ExtendedColorType::Rgba8).is_ok()
+    }
+
+    unsafe fn pixels(p: &Path, max: i32) -> Option<(u32, u32, Vec<u8>)> {
+        unsafe {
+            // This thread's apartment (a background thread's first COM call); already set is fine.
+            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+            let wide: Vec<u16> = p.as_os_str().encode_wide().chain([0]).collect();
+            let factory: IShellItemImageFactory = SHCreateItemFromParsingName(PCWSTR(wide.as_ptr()), None).ok()?;
+            let bmp = factory.GetImage(SIZE { cx: max, cy: max }, SIIGBF_BIGGERSIZEOK | SIIGBF_THUMBNAILONLY).ok()?;
+            let obj: HGDIOBJ = bmp.into();
+            let mut info = BITMAP::default();
+            let got = GetObjectW(obj, std::mem::size_of::<BITMAP>() as i32, Some(&mut info as *mut BITMAP as *mut _));
+            let (w, h) = (info.bmWidth, info.bmHeight.abs());
+            let mut px = vec![0u8; (w.max(0) as usize) * (h.max(0) as usize) * 4];
+            let mut bi = BITMAPINFO {
+                bmiHeader: BITMAPINFOHEADER { biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32, biWidth: w, biHeight: -h, biPlanes: 1, biBitCount: 32, biCompression: BI_RGB.0, ..Default::default() },
+                ..Default::default()
+            };
+            let dc = GetDC(None);
+            let lines = if got == 0 || w <= 0 || h <= 0 { 0 } else { GetDIBits(dc, bmp, 0, h as u32, Some(px.as_mut_ptr() as *mut _), &mut bi, DIB_RGB_COLORS) };
+            ReleaseDC(None, dc);
+            let _ = DeleteObject(obj);
+            if lines == 0 { return None }
+            // BGRA, its alpha often left 0 for an opaque frame.
+            let opaque = px.as_chunks::<4>().0.iter().all(|c| c[3] == 0);
+            for c in px.as_chunks_mut::<4>().0 {
+                c.swap(0, 2);
+                if opaque { c[3] = 255 }
+            }
+            Some((w as u32, h as u32, px))
+        }
+    }
 }
 
 /// Opens the file in Quick Look (scripted runs only log it).
@@ -311,12 +372,18 @@ fn file_block_from_path(p: &Path) -> Option<Block> {
     fdl_core::vfs::copy(p, &dest).ok()?;
     let view = match preview_of(&name) {
         Some(Kind::Audio) => FileView::Preview,
-        Some(Kind::Video) if size < VIDEO_PREVIEW_MAX => FileView::Preview,
+        Some(Kind::Video) => FileView::Preview,
         Some(Kind::Pdf | Kind::Word | Kind::Excel | Kind::Ppt) if size < DOC_PREVIEW_MAX => FileView::Preview,
         _ => FileView::Card,
     };
     let f = FileBlock { src_kind: "path".into(), src: dest.to_string_lossy().to_string(), name, view };
     Some(Block::new(BlockKind::File(f), RichText::default()))
+}
+
+/// What a video's play does, on its button: Quick Look on the Mac, the system's player elsewhere.
+fn play_hint() -> &'static str {
+    if cfg!(target_os = "macos") { crate::settings::tr("点击播放（快速查看）", "Click to play (Quick Look)") }
+    else { crate::settings::tr("点击用系统播放器播放", "Click to play in your video player") }
 }
 
 /// Previews the attachment right away (the card's 预览, the video's play).
@@ -380,16 +447,16 @@ impl R<'_> {
                 .absolute()
                 .inset_0()
         });
-        // A click on the selected attachment (any click when reading) opens it;
-        // so does a double click on a file that opens in a window of its own
-        // (the first click selected it; asked twice, that window only comes forward).
+        // A click on the selected attachment (any click when reading) opens it, and so does the
+        // second click of a double click (the first selected it), unless the first one opened it.
         let open_on_click = {
             let p = path.clone();
-            let own = p.as_deref().is_some_and(crate::local_files::opens_here);
             cx.listener(move |e: &mut Editor, ev: &MouseDownEvent, window, cx| {
-                if (ev.click_count == 1 || own && ev.click_count == 2) && !ev.modifiers.shift && (e.read_only || e.active_file(e.focus.is_focused(window)) == Some(id)) {
+                let again = ev.click_count == 2 && e.file.opened.get().is_some_and(|(b, t)| b == id && t.elapsed() < Duration::from_millis(800));
+                if matches!(ev.click_count, 1 | 2) && !again && !ev.modifiers.shift && (e.read_only || e.active_file(e.focus.is_focused(window)) == Some(id)) {
                     cx.stop_propagation();
                     window.prevent_default();
+                    e.file.opened.set(Some((id, web_time::Instant::now())));
                     e.open_file(p.as_deref(), cx);
                 }
             })
@@ -524,28 +591,10 @@ impl R<'_> {
                             .overflow_hidden()
                             .bg(if video { gpui::black() } else { Theme::bg_body() })
                             .child(pic)
-                            .when(video, |d| {
-                                let l = open_listener(path.clone(), cx);
-                                d.child(
-                                    div().absolute().inset_0().flex().items_center().justify_center().child(
-                                        div()
-                                            .id(("file-play-video", id.0))
-                                            .size(px(56.))
-                                            .rounded_full()
-                                            .flex()
-                                            .items_center()
-                                            .justify_center()
-                                            .bg(theme::rgbaf(0, 0, 0, 0.5))
-                                            .cursor_control()
-                                            .hover(|s| s.bg(theme::rgbaf(0, 0, 0, 0.65)))
-                                            .tip_above(crate::settings::text("播放"), None)
-                                            .child(icon("play-filled", 24., gpui::white()))
-                                            .on_mouse_down(MouseButton::Left, l),
-                                    ),
-                                )
-                            })
                             .into_any_element()
                     }
+                    // A video whose first frame isn't there (yet): the dark frame, the play button over it.
+                    _ if video => div().w(px(iw)).h(px(220.)).bg(gpui::black()).into_any_element(),
                     t => div()
                         .w(px(iw))
                         .h(px(220.))
@@ -560,6 +609,33 @@ impl R<'_> {
                         })
                         .into_any_element(),
                 };
+                // A video always has its play button, cover or not, and says where it plays.
+                let content: AnyElement = if video {
+                    let l = open_listener(path.clone(), cx);
+                    div()
+                        .relative()
+                        .child(content)
+                        .child(
+                            div().absolute().inset_0().flex().items_center().justify_center().child(
+                                div()
+                                    .id(("file-play-video", id.0))
+                                    .size(px(56.))
+                                    .rounded_full()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .bg(theme::rgbaf(0, 0, 0, 0.5))
+                                    .cursor_control()
+                                    .hover(|s| s.bg(theme::rgbaf(0, 0, 0, 0.65)))
+                                    .tip_above(play_hint(), None)
+                                    .child(icon("play-filled", 24., gpui::white()))
+                                    .on_mouse_down(MouseButton::Left, l),
+                            ),
+                        )
+                        .into_any_element()
+                } else {
+                    content
+                };
                 let footer = div()
                     .h(px(42.))
                     .px(px(12.))
@@ -569,7 +645,8 @@ impl R<'_> {
                     .border_t_1()
                     .border_color(Theme::line_divider())
                     .child(type_icon(kind, 20.))
-                    .child(div().ml(px(8.)).min_w_0().text_size(px(13.)).text_color(Theme::text()).text_ellipsis().whitespace_nowrap().overflow_hidden().child(f.name.clone()));
+                    .child(div().ml(px(8.)).flex_1().min_w_0().text_size(px(13.)).text_color(Theme::text()).text_ellipsis().whitespace_nowrap().overflow_hidden().child(f.name.clone()))
+                    .when(video, |d| d.child(div().ml(px(12.)).flex_none().text_size(px(12.)).text_color(Theme::text_caption()).child(play_hint())));
                 // A crisp card: hairline, radius 5, the button drop.
                 div()
                     .id(("file-preview", id.0))
@@ -604,7 +681,7 @@ impl R<'_> {
                     .rounded(px(RADIUS))
                     .cursor_control()
                     .hover(|s| s.bg(Theme::fill_hover()))
-                    .tip_above(if av { crate::settings::text("播放") } else { crate::settings::text("预览") }, None)
+                    .tip_above(if kind == Kind::Video { play_hint() } else if av { crate::settings::text("播放") } else { crate::settings::text("预览") }, None)
                     .child(icon(if av { "circle-play" } else { "eye-open" }, 20., if missing { Theme::text_disabled() } else { Theme::icon() }))
                     .on_mouse_down(MouseButton::Left, l);
                 // The file card: white, hairline, crisp radius 5, the button drop.

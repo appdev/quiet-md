@@ -42,6 +42,7 @@
 | `focus.rs` | 键盘焦点：`root`（窗口根：Tab / ⇧Tab、焦点环何时显示）、`control`（控件进 Tab 顺序、焦点环、鼠标点击不抢焦点）、`ring`、`Scope`（打开时接焦点、关上还回去）、`trap`（Tab 不出框）、`autofocus`、`on_button`、`keyboard_click`、`restore`、`focusable`（给只负责画的开关、复选框、单选接焦点）、`Roving`（一组一个停靠点、方向键在组内走）、`member`、`eat_key_up`；`Field::select` 的触发框自带焦点；见 [FOCUS.md](FOCUS.md) | Radix 的 FocusScope、RovingFocusGroup、`:focus-visible` |
 | `toolbar.rs` | `Toggle`（`ToggleSize`）、`ButtonGroup`、`ButtonGroupSeparator`、`Toolbar`、`block_handle()`；常量 `TOOLBAR_H`、`TOOLBAR_PAD`、`TOOLBAR_GAP`、`toolbar::w::*` 和 `toolbar_layout()` 给算下拉位置用 | Toggle、ToggleGroup、ButtonGroup（Toolbar 是这几样拼的） |
 | `status.rs` | `Progress`、`Avatar`、`Spinner`、`StatusDot`、`Notice`；颜色 `color::warning()` / `warning_foreground()` / `warning_soft()`（Tailwind amber，「需要处理」用） | Progress、Avatar、Spinner、Alert |
+| `mobile.rs` | 手机页面（飞书风格，参照 iOS 26 的列表页）：`TopBar` + `page()`（顶栏和整页骨架：左一个玻璃圆钮、标题居中、右侧玻璃按钮，高 44；`page` 把它连同状态栏一起浮在页面的滚动列上，内容从玻璃下面滚过去，模糊往下渐淡；列开头留出 `bar_room(安全区)`；`title_shown` 跟大标题一起淡入。文件夹页、设置首页和子页、回收站都用它，文档页的顶栏另有一套）、`GlassButton`（44 的浮动圆钮；`primary` 是标题色实心底、白色图标，用于完成；`selected` 和按下都是加深底色）、`GlassGroup` + `GlassItem`（一个胶囊里并排几个按钮，`selected` 时按钮后面加深一块胶囊底）、`ListGroup`（左右各缩 20、`GROUP_R` 圆角的分组）、`ListRow`（28 的图标位、标题和副标题、右侧值、箭头，分隔线从文字起；按下和 `selected` 都是中性灰，不用强调色；`ends` 给首尾行圆角；`passive` 是不响应按下的说明行；不设宽度，由所在的列撑满，左滑时 `mr` 才能把它收窄）、`Switch`（51×31，开为强调色，关为中性灰）、`Stepper`（34 高的「− │ 值 │ +」胶囊，`can_minus` / `can_plus` 控制两端能否点）、`SearchPill` + `dock()`（底部搜索胶囊和 48 的新建按钮，离安全区 8）、`SwipePill`（滑动操作：彩色胶囊加下方文字）、`large_title`、`section_header`、`section_footer`（分组下方的说明，可换行）、`caption`、`empty`；颜色 `mobile::tone`（飞书 UD 色板，深色是我们自己的）。设置页在手机上用 `settings::phone_group` / `phone_group_mixed` 把这些拼成分组 | — |
 
 ### 公开 API
 
@@ -72,7 +73,7 @@
 | `Card` | `Card::new(id)` | — | `.child()`（默认一列） | 同 `Button`，另有 `ParentElement` |
 | `Item` | `Item::new(title)` | — | `.description(Option<s>)`；`.child()` 是右边的控件 | `Styled`、`ParentElement` |
 | `Separator` | `Separator::new()` | `.vertical()` | — | `Styled` |
-| `Toast` | `Toast::new(ToastTone::{Success, Error, Info}, 标题)`，可加 `.description(s)`、`.action(名字, 回调)`、`.close_button()`；`toast::show(窗口, toast, cx)` 放进那个窗口的堆叠（Sonner：宽 356、圆角 18、13 号字、Lucide 的线框图标；标题和描述各自换行，最多 3 行后加省略号） | — | — | 直接放（组件库的样例） |
+| `Toast` | `Toast::new(ToastTone::{Success, Error, Info}, 标题)`，可加 `.description(s)`、`.action(名字, 回调)`、`.close_button()`；`toast::show(窗口, toast, cx)` 放进那个窗口的堆叠（宽度随内容变化，上限 356、圆角 18、13 号字、Lucide 的线框图标；标题和描述各自换行，最多 3 行后加省略号） | — | — | 直接放（组件库的样例） |
 | `Toggle` | `Toggle::new(id)`（默认 sm） | `.sized(ToggleSize::{Default 36, Sm 32, Lg 40})`、`.outline()` | `.icon(name)` / `.editor_icon(name)`、`.label(s)`、`.pressed(bool)`（`aria-pressed`：`muted` 底，深色弹层上提一档）、`.disabled(bool)` | 同 `Button` |
 | `ButtonGroup` | `ButtonGroup::new().child(button)…` | — | 子元素紧挨着，里侧圆角变直角、里侧左边框去掉；`.separator(ButtonGroupSeparator::new())` | `Styled` |
 | `ButtonGroupSeparator` | `ButtonGroupSeparator::new()` | — | 1px `input` 竖线，和这一行一样高，上下各缩 1 | `Styled` |

@@ -1,14 +1,16 @@
 # Architecture
 
-Quiet is a single-process GPUI application with roughly 90,000 lines of Rust, including roughly 26,000 for whiteboards. A document is a tree of blocks in memory (`model.rs`) and a DocxXML file on disk (`docxml.rs`). The editor renders the tree as a virtualized list.
+QingYu is a single-process GPUI application with roughly 90,000 lines of Rust, including roughly 26,000 for whiteboards. A document is a tree of blocks in memory (`model.rs`) and a DocxXML file on disk (`docxml.rs`). The editor renders the tree as a virtualized list.
 
-The Cargo workspace contains three crates:
+The desktop app and CLI use these workspace crates:
 
-- **`crates/core` (`fdl_core`, about 36,000 lines, including 20,000 for whiteboards)** contains the document model, DocxXML, editing and undo, the on-disk library, Markdown and HTML import, Markdown export, and whiteboard models and algorithms. It builds and tests independently of GPUI with `cargo test -p fdl_core`. The fuzzer lives here too.
+- **`crates/document` (`fdl_document`)** owns the document model, DocxXML and Markdown readers, numbering, anchors and the public share format.
+- **`crates/html` (`fdl_html`)** renders PDF HTML and web share pages, including theme parsing, syntax highlighting and MathML.
+- **`crates/core` (`fdl_core`)** contains editing and undo, the on-disk library, Markdown export, imports that read library assets, and the client-side board operations. It builds and tests independently of GPUI with `cargo test -p fdl_core`. The fuzzer lives here too.
 - **The root crate (`quiet_md`)** owns windows, views, rendering, menus and overlays. `main.rs` re-exports the core modules at the crate root, and `editor/mod.rs` re-exports `editor::core` and `editor::table_ops`. The application can therefore use paths such as `crate::model` and `super::core`.
 - **`crates/cli` (`quiet_cli`, the `quiet` binary)** is the library from the command line, for people and agents. Each command is one operation of `Session` (`session.rs`) with JSON in and out: documents and blocks there, 数据库 rows in `tables.rs`, boards in `boards.rs`, versions, the trash and import in `library.rs`. `quiet run` gives the same operations to a JavaScript script in an embedded QuickJS (`js.rs`, `prelude.js`) with no files or network; `quiet mcp` (`mcp.rs`) serves them as two MCP tools. Changes stay in memory until the command or script ends, then are written in one commit through `Store` (its write lock, versions and link rewriting); a file changed on disk in the meantime stops the commit. Edits go through `editor::Core`, as in the app. Block refs carry a fingerprint of the block (`#3~k7f2`) so a ref from an earlier read finds its block or fails. The agent skill lives at the top of the repository in `skills/quiet-md/` (installed with `npx skills add s1dashu/quiet-md`); its `references/guide.md` is compiled in and printed by `quiet guide`; `help.rs` holds each command's help. See [the CLI design](design/CLI.md).
 
-Dependencies flow from the application and the CLI to core. Within the workspace, core may reference only core modules.
+Dependencies flow from the application and the CLI to core. Core re-exports the models and parsers from `fdl_document`. The editor supplies access to library files, whiteboard SVG and data table snapshots. The share server uses these workspace crates directly during local development and pins both to the same Git commit of this repository for releases.
 
 ```text
 main.rs — window
@@ -174,7 +176,7 @@ Whiteboard and history modules in core:
 | `search.rs` | Search dialog and advanced search |
 | `docmenu.rs` / `docinfo.rs` / `modes.rs` | More menu, document information, edit/read mode switch and shortcut panel |
 | `theme.rs` | `craft` scale, semantic `Theme::*` colors, named display colors, type scale and note panel dimensions |
-| `design/` | Quiet's design system (shadcn/ui: Nova's colours, Vega's geometry). `mod.rs` holds the tokens (neutral ramp, semantic colours with light and dark values, option colours, radii, sizes, type, the shadows' elevation ladder); `button`, `menu`, `field`, `control`, `badge`, `dialog`, `card`, `toast` (each window's stack of toasts) the components, all shown live in the 组件库 panel (`gallery/`, `quiet_md --components`). Used across the app's controls, menus and dialogs (`table/style.rs` forwards to it for the 数据库); `focus` the keyboard's focus (rings, Tab order, dialogs' and menus' traps, focus given back; design/FOCUS.md) |
+| `design/` | QingYu's design system (shadcn/ui: Nova's colours, Vega's geometry). `mod.rs` holds the tokens (neutral ramp, semantic colours with light and dark values, option colours, radii, sizes, type, the shadows' elevation ladder); `button`, `menu`, `field`, `control`, `badge`, `dialog`, `card`, `toast` (each window's stack of toasts) the components, all shown live in the 组件库 panel (`gallery/`, `quiet_md --components`). Used across the app's controls, menus and dialogs (`table/style.rs` forwards to it for the 数据库); `focus` the keyboard's focus (rings, Tab order, dialogs' and menus' traps, focus given back; design/FOCUS.md) |
 | `regions.rs` | The window's parts for the keyboard: F6 / ⇧F6 between the sidebar, the header and the page, Esc back to the document |
 | `page_keys.rs` | A folder page's cards or rows from the keyboard: one tab stop, a cursor item, arrows by the grid's rows and columns, ↩ / Space to open, F2, ⇧F10 |
 | `tree_keys.rs` | The sidebar's tree from the keyboard: a cursor row, ↑ ↓ Home End, → ← to open, shut and climb, ↩ / Space to open, F2 to rename, ⇧F10 for the row's menu |

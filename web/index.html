@@ -3,13 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Quiet — live demo</title>
+<title>QingYu</title>
+<!-- self-host configuration -->
 <link rel="modulepreload" href="./quiet_md.js">
 <link rel="preload" as="fetch" crossorigin href="./quiet_md_bg.wasm" type="application/wasm">
 <script>
   // What src/web.rs fetches before the first frame, started now, alongside the wasm.
   for (const f of ["Inter-Regular", "Inter-Medium", "Inter-SemiBold", "Inter-Bold", "JetBrainsMono-Regular"]) preload(`fonts/${f}.ttf`);
-  { const lib = new URLSearchParams(location.search).get("lib"); preload(`libraries/${/^[\w-]+$/.test(lib || "") ? lib : "han-meimei"}.qmdb`); }
+  if (!window.QUIET_SELFHOST) { const lib = new URLSearchParams(location.search).get("lib"); preload(`libraries/${/^[\w-]+$/.test(lib || "") ? lib : "han-meimei"}.qmdb`); }
   function preload(href) { const l = document.createElement("link"); l.rel = "preload"; l.as = "fetch"; l.crossOrigin = "anonymous"; l.href = href; document.head.append(l); }
 </script>
 <style>
@@ -17,10 +18,15 @@
   canvas { display: block; width: 100%; height: 100%; outline: none; }
   #status { position: fixed; inset: 0; display: grid; place-items: center; font: 500 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif; color: #6b716e; pointer-events: none; }
   #status:empty { display: none; }
+  #server-save { position: fixed; z-index: 10; right: 12px; bottom: 12px; max-width: min(36rem, calc(100% - 24px)); box-sizing: border-box; background: Canvas; color: CanvasText; border: 1px solid GrayText; border-radius: 6px; padding: 6px 10px; font: 13px system-ui, sans-serif; pointer-events: none; }
+  #server-save:empty { display: none; }
+  #server-update { position: fixed; z-index: 10; right: 12px; bottom: 52px; font: 13px system-ui, sans-serif; }
 </style>
 </head>
 <body>
 <div id="status">Loading…</div>
+<div id="server-save" role="status"></div>
+<div id="server-update" role="status"></div>
 <script>
   // The first panic of this page load (later ones are its fallout), for debugging.
   window.quietErrors = [];
@@ -29,7 +35,7 @@
 </script>
 <script type="module">
   import init from "./quiet_md.js";
-  init().catch(e => { document.getElementById("status").textContent = "This browser could not start the demo (" + e + ")."; console.error(e); });
+  init().catch(e => { document.getElementById("status").textContent = "This browser could not start " + document.title + " (" + e + ")."; console.error(e); });
 </script>
 </body>
 </html>

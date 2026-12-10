@@ -1225,8 +1225,31 @@ enum InputModality {
     Touch,
 }
 
+/// Text layouts shared by the offscreen passes of one export. Every tile
+/// lays out the whole element again; with a session the lines the first pass
+/// shaped are found in its cache instead of being shaped once per tile.
+/// Drop it when the export ends, which frees the cache.
+#[derive(Clone)]
+pub struct OffscreenSession(Rc<WindowTextSystem>);
+
+impl OffscreenSession {
+    /// A session with an empty layout cache.
+    pub fn new(cx: &App) -> Self {
+        Self(Rc::new(WindowTextSystem::new(cx.text_system().clone())))
+    }
+}
+
+/// The outcome of one offscreen render pass.
+pub enum OffscreenImage {
+    /// Pixels rendered without presenting a frame.
+    Ready(image::RgbaImage),
+    /// Dependencies to await before retrying the pass.
+    Pending(Vec<oneshot::Receiver<()>>),
+}
+
 /// Holds the state for a specific window.
 pub struct Window {
+    offscreen_waits: RefCell<Option<Vec<oneshot::Receiver<()>>>>,
     pub(crate) handle: AnyWindowHandle,
     pub(crate) invalidator: WindowInvalidator,
     pub(crate) removed: bool,
@@ -2419,6 +2442,7 @@ impl Window {
             content_mask_stack: Vec::new(),
             element_opacity: 1.0,
             requested_autoscroll: None,
+            offscreen_waits: RefCell::new(None),
             last_text_input_configuration: None,
             focused_text_input: None,
             rendered_frame: Frame::new(DispatchTree::new(cx.keymap.clone(), cx.actions.clone())),
@@ -3241,6 +3265,122 @@ impl Window {
         let image = self.render_to_image();
         arena_clear_needed.clear(cx);
         image
+    }
+
+    /// Measures a passive element at a fixed logical width and raster scale.
+    /// If dependencies are pending, wait for their signals before measuring again.
+    pub fn measure_offscreen_element(
+        &mut self,
+        session: &OffscreenSession,
+        viewport: Size<Pixels>,
+        scale: f32,
+        cx: &mut App,
+        build: impl FnOnce(&mut Self, &mut App) -> AnyElement,
+    ) -> (Size<Pixels>, Vec<oneshot::Receiver<()>>) {
+        self.with_offscreen_frame(session, viewport, scale, cx, |window, cx| {
+            build(window, cx).layout_as_root(
+                size(AvailableSpace::Definite(viewport.width), AvailableSpace::MaxContent),
+                window,
+                cx,
+            )
+        })
+    }
+
+    /// Renders a logical region of a passive element using this window's atlas.
+    /// Call between frames. Keep the viewport and scale constant across tiles.
+    pub fn render_element_offscreen(
+        &mut self,
+        session: &OffscreenSession,
+        viewport: Size<Pixels>,
+        tile: Bounds<Pixels>,
+        scale: f32,
+        cx: &mut App,
+        build: impl FnOnce(&mut Self, &mut App) -> AnyElement,
+    ) -> anyhow::Result<OffscreenImage> {
+        let physical_size = tile.size.to_device_pixels(scale);
+        anyhow::ensure!(physical_size.width.0 > 0 && physical_size.height.0 > 0, "empty offscreen tile");
+        let (image, waits) = self.with_offscreen_frame(session, viewport, scale, cx, |window, cx| -> anyhow::Result<_> {
+            let mut element = build(window, cx);
+            let mask = Some(ContentMask { bounds: Bounds::new(Point::default(), tile.size) });
+            window.with_content_mask(mask, |window| {
+                element.prepaint_as_root(
+                    Point::default() - tile.origin,
+                    size(AvailableSpace::Definite(viewport.width), AvailableSpace::MaxContent),
+                    window,
+                    cx,
+                );
+                window.prepaint_deferred_draws(cx);
+            });
+            window.invalidator.set_phase(DrawPhase::Paint);
+            window.with_content_mask(mask, |window| {
+                element.paint(window, cx);
+                window.paint_deferred_draws(cx);
+            });
+            if !window.offscreen_waits.get_mut().as_ref().unwrap().is_empty() { return Ok(None); }
+            window.next_frame.scene.finish();
+            window.platform_window.render_to_image_at(&window.next_frame.scene, physical_size).map(Some)
+        });
+        Ok(match image? {
+            Some(image) => OffscreenImage::Ready(image),
+            None => OffscreenImage::Pending(waits),
+        })
+    }
+
+    /// Register a dependency of the current offscreen pass. Signal or drop the
+    /// sender after publishing its result, including a terminal loading error.
+    pub fn watch_offscreen_resource(&self) -> Option<oneshot::Sender<()>> {
+        let mut waits = self.offscreen_waits.borrow_mut();
+        let waits = waits.as_mut()?;
+        let (send, recv) = oneshot::channel();
+        waits.push(recv);
+        Some(send)
+    }
+
+    fn with_offscreen_frame<R>(
+        &mut self,
+        session: &OffscreenSession,
+        viewport: Size<Pixels>,
+        scale: f32,
+        cx: &mut App,
+        draw: impl FnOnce(&mut Self, &mut App) -> R,
+    ) -> (R, Vec<oneshot::Receiver<()>>) {
+        assert!(self.invalidator.not_drawing());
+        assert!(scale.is_finite() && scale > 0.);
+        let new_frame = || Frame::new(DispatchTree::new(cx.keymap.clone(), cx.actions.clone()));
+        let rendered = mem::replace(&mut self.rendered_frame, new_frame());
+        let next = mem::replace(&mut self.next_frame, new_frame());
+        let layout = self.layout_engine.replace(TaffyLayoutEngine::new());
+        // Lines laid out in the session's previous pass stay cached for this one.
+        session.0.finish_frame();
+        let text = mem::replace(&mut self.text_system, session.0.clone());
+        let viewport = mem::replace(&mut self.viewport_size, viewport);
+        let scale = mem::replace(&mut self.scale_factor, scale);
+        let hit_test = mem::take(&mut self.mouse_hit_test);
+        let autoscroll = self.requested_autoscroll.take();
+        let frame_callbacks = self.next_frame_callbacks.take();
+        let a11y = mem::replace(&mut self.a11y, A11y::new(Arc::default(), true, None));
+        let arena = Rc::clone(&cx.element_arena);
+        let scope = ElementArenaScope::enter(&arena);
+        *self.offscreen_waits.get_mut() = Some(Vec::new());
+        self.invalidator.set_phase(DrawPhase::Prepaint);
+        let output = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| draw(self, cx)));
+        self.invalidator.set_phase(DrawPhase::None);
+        self.rendered_frame = rendered;
+        self.next_frame = next;
+        self.layout_engine = layout;
+        self.text_system = text;
+        self.viewport_size = viewport;
+        self.scale_factor = scale;
+        self.mouse_hit_test = hit_test;
+        self.requested_autoscroll = autoscroll;
+        self.next_frame_callbacks.replace(frame_callbacks);
+        self.a11y = a11y;
+        let waits = self.offscreen_waits.take().unwrap();
+        scope.exit(&arena).clear(cx);
+        match output {
+            Ok(value) => (value, waits),
+            Err(panic) => std::panic::resume_unwind(panic),
+        }
     }
 
     /// quiet.md: hollow images (`RenderImage::hollow`) this window could not
@@ -4728,7 +4868,7 @@ impl Window {
     /// Note that the multiple calls to this method will only result in one `Asset::load` call at a
     /// time.
     pub fn use_asset<A: Asset>(&mut self, source: &A::Source, cx: &mut App) -> Option<A::Output> {
-        cx.asset_entry::<A>(source).use_by(self.current_view())
+        cx.asset_entry::<A>(source).use_by(self.current_view(), || self.watch_offscreen_resource())
     }
 
     /// Asynchronously load an asset, if the asset hasn't finished loading or doesn't exist this will return None.

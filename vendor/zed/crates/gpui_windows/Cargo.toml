@@ -52,6 +52,12 @@ log = { version = "0.4", default-features = false, features = ["std"] }
 parking_lot = "0.12.1"
 rand = { version = "0.9", default-features = false, features = ["std", "std_rng", "os_rng"] }
 raw-window-handle = "0.6"
+resvg = { version = "0.46.0", default-features = false, features = [
+    "text",
+    "system-fonts",
+    "memmap-fonts",
+    "raster-images",
+] }
 scheduler = { path = "../scheduler" }
 smallvec = { version = "1.6", features = ["union", "const_new"] }
 uuid = { version = "1.1", features = ["serde", "v5"] }

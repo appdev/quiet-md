@@ -1,0 +1,37 @@
+//! Board scene model, decoding, geometry and SVG rendering.
+
+pub mod app_state;
+pub mod binding;
+pub mod bounds;
+pub mod collision;
+pub mod color;
+pub mod consts;
+pub mod deconstruct;
+pub mod display;
+pub mod elbow;
+pub mod encode;
+pub mod export_svg;
+pub mod font_subset;
+pub mod fractional_index;
+pub mod freehand;
+pub mod handles;
+pub mod heading;
+pub mod history;
+pub mod image;
+pub mod json;
+pub mod math;
+pub mod mutate;
+pub mod new_element;
+pub mod random;
+pub mod restore;
+pub mod rough;
+pub mod scene;
+pub mod shape;
+pub mod size_helpers;
+pub mod sticky;
+pub mod text;
+pub mod text_measure;
+pub mod text_wrapping;
+pub mod types;
+pub mod utils;
+pub mod viewport;

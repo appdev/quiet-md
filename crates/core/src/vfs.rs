@@ -16,6 +16,22 @@ pub use std::fs::*;
 #[cfg(target_family = "wasm")]
 pub use mem::*;
 
+/// `file.sync_all()`, which on Apple systems is F_FULLFSYNC: it waits for the drive's own cache and
+/// queues behind every other writer on the device, tens of milliseconds a call when tests run side by
+/// side (it was most of core's test time). Core's own tests simulate crashes rather than cut the power,
+/// so there it stops at fsync(2), which still reports the errors a real sync would.
+pub fn sync_all(file: &File) -> io::Result<()> {
+    #[cfg(all(test, target_vendor = "apple"))]
+    {
+        use std::os::fd::AsRawFd;
+        unsafe extern "C" { fn fsync(fd: i32) -> i32; }
+        // SAFETY: the descriptor is `file`'s own and open.
+        if unsafe { fsync(file.as_raw_fd()) } == 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
+    }
+    #[cfg(not(all(test, target_vendor = "apple")))]
+    file.sync_all()
+}
+
 /// Whether `path` is a placeholder whose contents are still only in the
 /// cloud (iCloud's optimized storage, #406): reading it blocks until it is
 /// downloaded, so nothing reads one on the main thread or in a background

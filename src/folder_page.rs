@@ -5,6 +5,8 @@
 use crate::app::{RowMenu, Workspace};
 #[path = "thumb_style.rs"]
 mod bs;
+/// 卡片缩略图的比例（宫格开合动画按它把卡片拉近）。
+pub(crate) const THUMB_SCALE: f32 = bs::SCALE;
 #[path = "thumb_text.rs"]
 mod text_preview;
 #[path = "folder_header.rs"]
@@ -26,6 +28,8 @@ use std::rc::Rc;
 
 /// A card's title steps this far right in 批量管理, past its checkbox (`geo.checkbox` and a gap).
 const CHECK_ROOM: f32 = 24.;
+/// 列表视图浮在内容上的那段：顶栏、8 的间隔、表头（上边 8 加 33 高）。
+pub(crate) const LIST_TOP: f32 = crate::app::HEADER_H + 8. + 8. + 33.;
 
 /// The optional list columns (标题 is always shown).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -297,7 +301,7 @@ fn thumb_spec(b: &crate::model::Block, ink: Option<Hsla>, quote: bool) -> crate:
 /// same colours in its card as open, whatever the theme, light or dark; the card only draws it smaller.
 fn thumb_runs(b: &crate::model::Block, spec: &crate::editor::text::TextSpec) -> Vec<TextRun> {
     use crate::editor_theme as theme;
-    let s = bs::SCALE;
+    let s = bs::scale();
     b.text.runs.iter().map(|r| {
         let mut f = font(if r.marks.code { theme::MONO_FONT } else { theme::ui_family() });
         f.weight = if r.marks.bold { FontWeight::BOLD } else { bs::weight(&b.kind) };
@@ -313,7 +317,7 @@ fn thumb_runs(b: &crate::model::Block, spec: &crate::editor::text::TextSpec) -> 
 fn thumb_block_in(b: &crate::model::Block, depth: usize, ink: Option<Hsla>, quote: bool, cell: bool, list_depth: usize, th: &ThumbContent) -> AnyElement {
     // The note's colours are the document theme's, as in the editor, not the window chrome's.
     use crate::editor_theme::{self as theme, Theme, craft};
-    let s = bs::SCALE;
+    let s = bs::scale();
     let metrics = bs::typography(&b.kind);
     let (font_size, line_height) = if cell && !matches!(b.kind, BlockKind::Heading { .. } | BlockKind::Code { .. }) { (14., 22.) } else { (metrics.size, metrics.line_height) };
     let spec = thumb_spec(b, ink, quote);
@@ -446,7 +450,7 @@ fn thumb_block_in(b: &crate::model::Block, depth: usize, ink: Option<Hsla>, quot
             _ => None,
         };
         let text = if b.text.runs.iter().any(|r| r.marks.inline.as_ref().is_some_and(|i| i.equation().is_some())) {
-            text_preview::PreviewText { text: b.text.clone(), runs, size: font_size * s, line_height: line_height * s, align: b.align, eq_counter: th.eqnos.get(&b.id).copied().unwrap_or(0) }.into_any_element()
+            text_preview::PreviewText { text: b.text.clone(), runs, size: font_size * s, line_height: line_height * s, align: b.align, eq_counter: th.eqnos.get(&b.id).copied().unwrap_or(0), scale: s }.into_any_element()
         } else { StyledText::new(b.text.text.clone()).with_runs(runs).into_any_element() };
         node = node.child(div().flex().items_start().children(marker).child(div().min_w_0().flex_1().map(|d| match b.align { crate::model::Align::Center => d.text_center(), crate::model::Align::Right => d.text_right(), _ => d }).child(text)));
     }
@@ -547,6 +551,38 @@ pub(crate) fn view_sort_sub() -> SortSubSet {
     Rc::new(|w, on| { let changed = w.folder_page.sort_sub != on; w.folder_page.sort_sub = on; changed })
 }
 
+/// 宫格卡片和整页之间的过渡：点开时纸页从卡片放大，返回时缩回卡片。
+pub(crate) struct CardOpenAnim {
+    pub(crate) id: String,
+    /// 打开时是点下那一刻卡片的位置；收起时不用，每帧取卡片最新画的位置。
+    pub(crate) from: Bounds<Pixels>,
+    /// 文档正文栏的宽度：收起时编辑器已经释放，在返回那一刻记下来。
+    pub(crate) col: f32,
+    progress: crate::sidebar_drag::Fade,
+    last: Option<web_time::Instant>,
+}
+
+impl CardOpenAnim {
+    pub(crate) fn new(id: &str, from: Bounds<Pixels>) -> Self {
+        // 起步快、略欠阻尼的弹簧，二百五十毫秒左右落定，最后带一点点回弹
+        let mut progress = crate::sidebar_drag::Fade::new(0., 900., 54.);
+        progress.to = 1.;
+        Self { id: id.to_string(), from, col: 690., progress, last: None }
+    }
+
+    /// 走一帧，返回这一帧的进度，落定后返回 None。
+    /// 从第一次画出来才开始计时：打开文档那一下主线程要忙上百毫秒，算进去的话第一帧就跳到一半了。
+    /// 单帧最多走 1/60 秒：返回大文件夹时头几帧要重画缩略图，一帧三四十毫秒，按真实时间走三帧就完了，
+    /// 宁可在慢机器上慢一点，也要每一步都看得见。
+    pub(crate) fn tick(&mut self) -> Option<f32> {
+        let now = web_time::Instant::now();
+        let dt = self.last.map_or(0., |l| now.duration_since(l).as_secs_f32().min(1. / 60.));
+        self.last = Some(now);
+        let moving = self.progress.step(dt);
+        if dt > 0. && (!moving || self.progress.p >= 0.995) { None } else { Some(self.progress.p) }
+    }
+}
+
 pub struct FolderPage {
     pub grid: bool,
     /// A phone's own choice: its pages are cards, two to a row, unless a list is asked for there.
@@ -592,6 +628,12 @@ pub struct FolderPage {
     pub(crate) list_hover: Option<SharedString>,
     /// 瀑布流 (`masonry`): its scroll, springs, pictures and viewer.
     pub(crate) masonry: crate::masonry::Masonry,
+    /// 从宫格点击文档卡片打开时的展开过渡动画。
+    pub(crate) open_anim: Option<CardOpenAnim>,
+    /// 从文档返回宫格时缩回卡片的过渡动画。
+    pub(crate) close_anim: Option<CardOpenAnim>,
+    /// 表格 (文件夹表): the tables open, by folder page.
+    pub(crate) tables: crate::folder_table::FolderTables,
 }
 
 struct Level { key: (u64, u64), parent: Option<String>, order: Order, entries: Rc<Vec<Entry>> }
@@ -608,8 +650,9 @@ impl Default for FolderPage {
             folder_grid_scroll: Default::default(),
             folder_list_scroll: Default::default(),
             // both run down to the window's bottom corner
-            grid_scrollbar: Rc::new(crate::design::ScrollBar::corners(0., crate::design::scroll::WINDOW_R)),
-            list_scrollbar: Rc::new(crate::design::ScrollBar::corners(0., crate::design::scroll::WINDOW_R)),
+            // 两者都从浮着的顶栏底下开始
+            grid_scrollbar: Rc::new(crate::design::ScrollBar::corners(crate::app::HEADER_H, crate::design::scroll::WINDOW_R)),
+            list_scrollbar: Rc::new(crate::design::ScrollBar::corners(LIST_TOP, crate::design::scroll::WINDOW_R)),
             search_scrollbar: Default::default(),
             // Manual: the sidebar's order (`Meta::place`), so both lists read the same.
             sort: PageSort::Manual,
@@ -625,6 +668,9 @@ impl Default for FolderPage {
             level: Default::default(),
             list_hover: None,
             masonry: Default::default(),
+            open_anim: None,
+            close_anim: None,
+            tables: Default::default(),
         }
     }
 }
@@ -853,7 +899,17 @@ pub(crate) fn entry_icon(e: &Entry) -> AnyElement {
 impl Workspace {
     /// In 批量管理 a click checks or unchecks; otherwise it opens.
     pub(crate) fn card_click(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
-        if self.batch.is_none() { return self.open(id, window, cx) }
+        if self.batch.is_none() {
+            let is_doc = self.entries.iter().find(|e| e.id == id).is_some_and(|e| e.meta.folder.is_none() || e.note.is_some());
+            if is_doc
+                && self.view == crate::app::View::Folder
+                && !self.phone_pages(window)
+                && let Some(from) = self.folder_page.folders.card_bounds(id)
+            {
+                self.folder_page.open_anim = Some(CardOpenAnim::new(id, from));
+            }
+            return self.open(id, window, cx);
+        }
         if !self.in_batch_scope(id) { return }
         if !self.toggle_check(id) {
             self.show_toast_kind(crate::ui::ToastKind::Error, &crate::localized_format!("一次最多选择 {} 项", "Select up to {} items at a time", crate::sidebar::BATCH_LIMIT), cx);
@@ -1138,7 +1194,7 @@ impl Workspace {
         if !read { return t; }
         let mut thumbs = self.folder_page.thumbs.borrow_mut();
         // Keep recent previews warm without retaining every document ever visited.
-        if thumbs.len() >= 128 && !thumbs.contains_key(&e.id) {
+        if thumbs.len() >= 256 && !thumbs.contains_key(&e.id) {
             let oldest = thumbs.iter().min_by_key(|(_, (_, _, used))| *used).map(|(id, _)| id.clone());
             if let Some(id) = oldest { thumbs.remove(&id); }
         }
@@ -1250,7 +1306,7 @@ impl Workspace {
     /// No folder open (2.8): nothing to list or sort, a way to open one.
     pub(crate) fn render_empty(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let header = crate::trash::page_header_with(self, div(), 18., cx);
-        div().flex_1().min_w_0().h_full().flex().flex_col().child(header).child(self.empty_main(cx)).into_any_element()
+        crate::app::glass_page(header, crate::app::HEADER_H, None, div().flex_1().min_h_0().flex().flex_col().pt(px(crate::app::HEADER_H)).child(self.empty_main(cx))).into_any_element()
     }
 
     fn page_row_lit(&self, entry: &Entry) -> bool {
@@ -1258,7 +1314,8 @@ impl Workspace {
             || self.row_menu.as_ref().is_some_and(|m| m.id == entry.id)
     }
 
-    pub(crate) fn render_page_list(&self, entries: &Rc<Vec<Entry>>, cx: &mut Context<Self>) -> AnyElement {
+    /// 列表视图：浮在顶栏下面的表头，和从 `top` 往下排的行（`top`：顶栏连表头的高度，行从它们底下滚过）。
+    pub(crate) fn render_page_list(&self, entries: &Rc<Vec<Entry>>, top: f32, cx: &mut Context<Self>) -> (AnyElement, AnyElement) {
         let list_scroll = &self.folder_page.folder_list_scroll;
         self.page_nav.cols.set(1);
         let cols = COLS.to_vec();
@@ -1298,7 +1355,7 @@ impl Workspace {
         // Nothing here: the illustration in the rows' place, as before the rows were virtual.
         let rows = if entries.is_empty() {
             div().id("page-rows").flex_1().min_h_0().overflow_y_scroll().track_scroll(&list_scroll.0.borrow().base_handle).px(px(24.)).pb(px(24.))
-                .child(div().pt(px(72.)).child(empty_state("illus/empty-list.svg", crate::settings::text("当前列表暂无内容")))).into_any_element()
+                .child(div().pt(px(top + 72.)).child(empty_state("illus/empty-list.svg", crate::settings::text("当前列表暂无内容")))).into_any_element()
         } else { uniform_list("page-rows", entries.len(), cx.processor(move |ws, range: std::ops::Range<usize>, _, cx| {
             ws.folder_page.folders.clear_row_bounds();
             range.map(|i| {
@@ -1354,11 +1411,10 @@ impl Workspace {
                 row = row.child(div().w(px(60.)).flex_none().flex().justify_end().pr(px(12.)).when(ws.batch.is_none(), |d| d.child(ws.card_more(e, format!("page-more-{}", e.id), cx))));
                 div().px(px(24.)).child(ws.card_motion(&e.id, row.into_any_element())).into_any_element()
             }).collect::<Vec<_>>()
-        })).flex_1().min_h_0().pb(px(24.)).track_scroll(list_scroll).into_any_element() };
-        div().flex_1().min_h_0().flex().flex_col().child(header.mx(px(24.)))
-            .child(div().relative().flex_1().min_h_0().flex().flex_col()
-                .on_mouse_move(cx.listener(|w, ev: &MouseMoveEvent, _, cx| w.track_card_press(ev, cx)))
-                .child(rows).child(self.folder_page.list_scrollbar.render(&list_scroll.0.borrow().base_handle))).into_any_element()
+        })).flex_1().min_h_0().pt(px(top)).pb(px(24.)).track_scroll(list_scroll).into_any_element() };
+        (header.mx(px(24.)).into_any_element(), div().relative().flex_1().min_h_0().flex().flex_col()
+            .on_mouse_move(cx.listener(|w, ev: &MouseMoveEvent, _, cx| w.track_card_press(ev, cx)))
+            .child(rows).child(self.folder_page.list_scrollbar.render(&list_scroll.0.borrow().base_handle)).into_any_element())
     }
 
     pub(crate) fn render_page_grid(&self, entries: &Rc<Vec<Entry>>, window: &Window, cx: &mut Context<Self>) -> AnyElement {
@@ -1370,8 +1426,7 @@ impl Workspace {
         // Folders spill past their cell (shadow, tab, the front flaring open), so
         // a level holding them gets more air between cells.
         let gap = if mixed { 24. } else { 16. };
-        let wide_cols = (((avail + gap) / (200. + gap)).floor() as usize).max(1);
-        let n = if wide_cols >= 4 { (((avail + gap) / (240. + gap)).floor() as usize).max(4) } else { (((avail + gap) / (160. + gap)).floor() as usize).clamp(1, 3) };
+        let n = (((avail + gap) / (200. + gap)).floor() as usize).max(1);
         // A card is always 5:6 at its column's width, a folder's too: its tab
         // inside that height, so folders and documents share top and bottom
         // edges (the maintainer, 2026-11-27).
@@ -1406,7 +1461,7 @@ impl Workspace {
         // the tabs and the buttons beside them (#238). 16 under the header (the
         // maintainer, 2026-11-26): the first row's top 64pt down the window, the list
         // view's header where it starts; rows scroll right up to the header.
-        .flex_1().min_h_0().pt(px(16.)).pb(px(32.)).track_scroll(grid_scroll);
+        .flex_1().min_h_0().pt(px(crate::app::HEADER_H + 16.)).pb(px(32.)).track_scroll(grid_scroll);
         let scroll = grid_scroll.0.borrow().base_handle.clone();
         div().relative().flex_1().min_h_0().flex().flex_col()
             .on_mouse_move(cx.listener(|w, ev: &MouseMoveEvent, _, cx| w.track_card_press(ev, cx)))
@@ -1417,11 +1472,22 @@ impl Workspace {
     /// in a folder that show one (`folder_card.rs`). `pad`: its margin.
     pub(crate) fn thumb_page(&self, e: &Entry, pad: f32) -> Div {
         let thumb = self.thumb(e);
-        self.thumb_page_with(e, &thumb, pad, 0., GRID_ROOM)
+        self.thumb_page_with(e, &thumb, pad, 0., GRID_ROOM, 1.)
     }
 
-    /// `indent`: room before the title for 批量管理's checkbox; `h`: the card's height (a table file's grid is drawn to it).
-    fn thumb_page_with(&self, e: &Entry, thumb: &Thumb, pad: f32, indent: f32, h: f32) -> Div {
+    /// 宫格开合动画里纸页上的内容：就是卡片上那页缩略图，按 `k` 画（卡片上是 `bs::SCALE`，1 是原大），
+    /// `h` 高。不带页边距，由调用方摆位置。
+    pub(crate) fn zoom_page(&self, id: &str, k: f32, h: f32) -> Option<AnyElement> {
+        let e = self.entries.iter().find(|e| e.id == id)?;
+        let thumb = self.thumb(e);
+        // 标题在卡片上是固定 14pt，按比例放大到原大会比正文标题还大，只放到两倍左右
+        let title = (k / bs::SCALE).min(2.1);
+        Some(bs::with_scale(k, || self.thumb_page_with(e, &thumb, 0., 0., h, title)).into_any_element())
+    }
+
+    /// `indent`: room before the title for 批量管理's checkbox; `h`: the card's height (a table file's grid is drawn to it);
+    /// `title`: how much larger than on a card the title is drawn (1 on a card, more in the grid's open and close animation).
+    fn thumb_page_with(&self, e: &Entry, thumb: &Thumb, pad: f32, indent: f32, h: f32, title: f32) -> Div {
         if thumb.blocks.is_empty() && e.title.trim().is_empty() {
                 div()
                     .size_full()
@@ -1433,9 +1499,9 @@ impl Workspace {
                     .child(div().mt(px(4.)).text_size(px(14.)).line_height(px(22.)).text_color(Theme::text_placeholder()).child(crate::settings::text("空白文档")))
             } else {
                 let mut p = div().size_full().p(px(pad)).overflow_hidden().flex().flex_col();
-                p = p.child(div().flex_none().flex().items_start().gap(px(6.)).mb(px(8.)).pl(px(indent))
-                    .when_some(e.icon.as_ref(), |d, emoji| d.child(div().flex_none().text_size(px(14.)).line_height(px(20.)).child(emoji.clone())))
-                    .child(div().min_w_0().text_size(px(14.)).line_height(px(20.)).font_weight(FontWeight::BOLD).child(e.title.clone())));
+                p = p.child(div().flex_none().flex().items_start().gap(px(6. * title)).mb(px(8. * title)).pl(px(indent))
+                    .when_some(e.icon.as_ref(), |d, emoji| d.child(div().flex_none().text_size(px(14. * title)).line_height(px(20. * title)).child(emoji.clone())))
+                    .child(div().min_w_0().text_size(px(14. * title)).line_height(px(20. * title)).font_weight(FontWeight::BOLD).child(e.title.clone())));
                 // A 画板: its board, drawn to fit the rest of the card.
                 if e.meta.kind == crate::store::DocKind::Board {
                     let board = thumb.blocks.iter().find_map(|b| match &b.kind { BlockKind::Board(bd) => Some(bd.clone()), _ => None }).unwrap_or_default();
@@ -1443,12 +1509,12 @@ impl Workspace {
                 }
                 // A 数据库: its grid's top-left, the rows the card has room for.
                 if e.meta.kind == crate::store::DocKind::Table {
-                    return p.children(thumb.blocks.first().and_then(|b| thumb.grids.get(&b.id)).map(|g| g.element(bs::SCALE, h - pad - 28.)));
+                    return p.children(thumb.blocks.first().and_then(|b| thumb.grids.get(&b.id)).map(|g| g.element(bs::scale(), h - pad - 28.)));
                 }
                 for (i, block) in thumb.blocks.iter().enumerate() {
                     let (mt, _) = bs::gap(&block.kind);
                     let prev = if i == 0 { 0. } else { bs::gap(&thumb.blocks[i - 1].kind).1 };
-                    p = p.child(div().flex_none().mt(px(mt.max(prev) * bs::SCALE)).child(thumb_block(block, 0, None, false, thumb)));
+                    p = p.child(div().flex_none().mt(px(mt.max(prev) * bs::scale())).child(thumb_block(block, 0, None, false, thumb)));
                 }
                 p
             }
@@ -1466,7 +1532,7 @@ impl Workspace {
             let menu_on = self.row_menu.as_ref().is_some_and(|m| m.id == e.id);
             let check = self.card_check(e);
             // 批量管理: the title steps aside for the checkbox, which sits on its first line.
-            let page = self.thumb_page_with(e, &thumb, 18., if check.is_some() { CHECK_ROOM } else { 0. }, card_h);
+            let page = self.thumb_page_with(e, &thumb, 18., if check.is_some() { CHECK_ROOM } else { 0. }, card_h, 1.);
             let arm = e.id.clone();
             // Carried away as a paper: its place stays as an empty slot of the
             // card's shape (no page, no cover), so nothing half-shows through.
@@ -1555,7 +1621,7 @@ mod sort_tests {
             reminders: vec![],
             links: vec![],
             note: None,
-            top: String::new(),
+            top: String::new(), tags: vec![], aliases: vec![],
         }
     }
 

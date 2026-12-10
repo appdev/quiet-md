@@ -39,7 +39,7 @@
 | Obsidian | 直接打开库，原地编辑；或复制导入 | 不改的内容安全；改到含特定语法的块有 ⚠ 改义（转义、嵌套标注、自定义任务状态、未知代码块语言） | [obsidian.md](obsidian.md) |
 | Notion | 导出包导入、导出给 Notion | **没有专门支持**：导出包只能当普通 Markdown 文件夹导入，ID 后缀、子页面层级、数据库 CSV 都不处理 | [notion.md](notion.md) |
 | 思源笔记 | 工作空间 / 笔记本 / `.sy.zip` 导入（单向） | 导入完整，块引用、嵌入、数据库有降级 | [siyuan.md](siyuan.md) |
-| Typora、iA Writer、普通 Markdown | 打开文件夹或复制导入 | 走上面的全局保证；HTML 行内标签改到会被转义 | 并入 obsidian.md 的通用 Markdown 部分 |
+| Typora、iA Writer、普通 Markdown | 打开文件夹或复制导入 | 走上面的全局保证；HTML 块和行内 HTML 原样往返，`.mdx` 按 Markdown 打开 | 并入 obsidian.md 的通用 Markdown 部分 |
 | Logseq | 复制导入（普通 Markdown 文件夹） | 未专门测试：大纲 `- ` 嵌套、`key:: value` 属性、`((uuid))` 块引用都按普通文本处理 | 第二梯队，待建 |
 | 飞书 / Lark | DocxXML 原生格式、粘贴 | DocxXML 是 Quiet 自己的格式，见 FORMAT.md；粘贴见 `paste.rs` `feishu_*` 测试 | 第二梯队，待建 |
 | Bear、Apple 备忘录、Evernote (.enex)、Craft | — | 缺失 | 第二梯队，待排期 |

@@ -207,6 +207,34 @@ fn trim_library(quiet_dir: &Path) {
 
 /// Follow the document into the 回收站, then back, then away for good.
 /// Files are moved one by one so a pre-existing directory is never replaced.
+/// What the library's history holds: its snapshots' files and their bytes (a trashed page's too).
+pub fn usage(quiet_dir: &Path) -> (usize, u64) {
+    let (mut n, mut bytes) = (0, 0);
+    for root in [history_dir(quiet_dir), trash_dir(quiet_dir)] {
+        let Ok(dirs) = crate::vfs::read_dir(root) else { continue };
+        for d in dirs.flatten() {
+            let Ok(files) = crate::vfs::read_dir(d.path()) else { continue };
+            for f in files.flatten() {
+                if stamp(&f.file_name().to_string_lossy()).is_none() { continue }
+                n += 1;
+                bytes += f.metadata().map_or(0, |m| m.len());
+            }
+        }
+    }
+    (n, bytes)
+}
+
+/// 清除本机历史版本 (#611): every snapshot of the library, a trashed page's too, named ones as well.
+pub fn clear(quiet_dir: &Path) -> Result<()> {
+    for root in [history_dir(quiet_dir), trash_dir(quiet_dir)] {
+        match crate::vfs::remove_dir_all(&root) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e).with_context(|| format!("清除 {} 失败", root.display())),
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
 fn move_dir(src: &Path, dst: &Path) {
     if !src.fs_is_dir() { return }
     if crate::vfs::create_dir_all(dst).is_err() { return }

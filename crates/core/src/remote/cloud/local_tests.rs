@@ -48,6 +48,30 @@ impl Pc {
 
 fn synced(s: &SyncState) -> bool { matches!(s, SyncState::Synced { .. }) }
 
+#[cfg(not(target_family = "wasm"))]
+#[test]
+fn native_upgrade_removes_configuration_for_each_host() {
+    let data = temp("retired-config");
+    let first = Home::at(&data, BASE);
+    let second = Home::at(&data, "https://staging.api.fake.test");
+    for home in [&first, &second] {
+        home.save(&Config::default()).unwrap();
+        home.set_token("test-session").unwrap();
+    }
+    let copied = data.join("cloud/twins.json");
+    let note = data.join("untouched.md");
+    let recovery = data.join("roots/recovery.json");
+    std::fs::create_dir_all(recovery.parent().unwrap()).unwrap();
+    for path in [&copied, &note, &recovery] { std::fs::write(path, b"keep content").unwrap(); }
+
+    first.remove_native_configuration().unwrap();
+    first.remove_native_configuration().unwrap();
+    for home in [&first, &second] { assert!(!home.config_file().exists() && home.token().is_none()); }
+    assert!(!copied.exists());
+    for path in [&note, &recovery] { assert_eq!(std::fs::read(path).unwrap(), b"keep content"); }
+    std::fs::remove_dir_all(&data).unwrap();
+}
+
 #[test]
 fn signing_in_and_out_keeps_the_session_here() {
     let cloud = Arc::new(FakeCloud::new());

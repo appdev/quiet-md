@@ -77,7 +77,7 @@ impl Store {
             }
         }
         // The 数据库 that name a picture (an attachment cell, an image of its own), here and among the pictures.
-        #[cfg(not(target_family = "wasm"))]
+        #[cfg(any(not(target_family = "wasm"), feature = "web-library"))]
         if renamed {
             for (n, _) in pages.iter().filter(|(n, _)| n.ends_with(".sqlite")) { crate::table::sqlite::replace_text(&top.join(n), from, &to)?; }
             for p in made.iter().filter(|p| p.extension().is_some_and(|e| e == "sqlite")) { crate::table::sqlite::replace_text(p, from, &to)?; }
@@ -132,7 +132,7 @@ mod tests {
     use super::*;
     use std::borrow::Cow;
 
-    fn bundle(chinese: bool) -> Vec<(&'static str, Cow<'static, [u8]>)> { crate::guides::files(chinese).into_iter().map(|(n, b)| (n, Cow::Borrowed(b))).collect() }
+    fn bundle(language: crate::guides::Language) -> Vec<(&'static str, Cow<'static, [u8]>)> { crate::guides::files(language).into_iter().map(|(n, b)| (n, Cow::Borrowed(b))).collect() }
 
     fn library() -> PathBuf {
         let root = crate::vfs::temp_dir().join(format!("qmd-guide-import-{}", uuid::Uuid::new_v4()));
@@ -146,13 +146,13 @@ mod tests {
     /// attachments) reaching a file of its own copy, as a fresh opening reads them.
     #[test]
     fn imported_guides_link_within_their_folder() {
-        for chinese in [false, true] {
+        for language in crate::guides::Language::ALL {
             let root = library();
             let mut s = Store::open_at(root.clone()).unwrap();
             let (mine, _) = s.create().unwrap();
-            let name = crate::guides::folder_name(chinese);
-            let a = s.import_guides(&bundle(chinese), name).unwrap();
-            let b = s.import_guides(&bundle(chinese), name).unwrap();
+            let name = language.folder_name();
+            let a = s.import_guides(&bundle(language), name).unwrap();
+            let b = s.import_guides(&bundle(language), name).unwrap();
             let mut s = Store::open_at(root.clone()).unwrap();
             let list = s.list();
             assert!(s.warnings.is_empty(), "{:?}", s.warnings);
@@ -165,23 +165,23 @@ mod tests {
             let mut tops: Vec<&Entry> = list.iter().filter(|e| e.meta.parent.is_none()).collect();
             tops.sort_by_key(|e| e.meta.top_order);
             assert!(tops.iter().all(|e| e.meta.top_order.is_some()) && tops[0].id == b, "{:?}", tops.iter().map(|e| (&e.title, e.meta.top_order)).collect::<Vec<_>>());
-            for folder in [&a, &b] { check_folder(&mut s, &list, folder, chinese, "guides"); }
+            for folder in [&a, &b] { check_folder(&mut s, &list, folder, language, "guides"); }
             crate::vfs::remove_dir_all(&root).unwrap();
         }
     }
 
     /// What `folder` holds: every guide, in the bundle's order, each link resolved
     /// inside it; pictures and attachments under `.assets/<pictures>/`.
-    fn check_folder(s: &mut Store, list: &[Entry], folder: &str, chinese: bool, pictures: &str) {
+    fn check_folder(s: &mut Store, list: &[Entry], folder: &str, language: crate::guides::Language, pictures: &str) {
         let rel = list.iter().find(|e| e.id == folder).unwrap().meta.rel.clone();
         let inside = |e: &&Entry| e.meta.rel.starts_with(&format!("{rel}/"));
         let docs: Vec<&Entry> = list.iter().filter(inside).filter(|e| e.meta.folder.is_none()).collect();
-        let bundle = bundle(chinese);
+        let bundle = bundle(language);
         assert_eq!(docs.len(), bundle.iter().filter(|(n, _)| !n.starts_with('.') && crate::store::DocKind::of_name(n).is_some()).count());
         // The new folder's own order is the bundle's top level: Welcome, then the folders.
         let mut kids: Vec<&Entry> = list.iter().filter(|e| e.meta.parent.as_deref() == Some(folder)).collect();
         kids.sort_by_key(|e| e.meta.order);
-        assert_eq!(kids[0].title, if chinese { "欢迎使用 Quiet" } else { "Welcome to Quiet" });
+        assert_eq!(kids[0].title, match language { crate::guides::Language::En => "Welcome to QingYu", crate::guides::Language::Zh => "欢迎使用轻羽", crate::guides::Language::ZhTw => "歡迎使用輕羽" });
         assert!(kids[1..].iter().all(|e| e.meta.folder.is_some()) && kids.len() > 3);
         let ids: HashSet<&str> = list.iter().filter(inside).map(|e| e.id.as_str()).collect();
         let links: Vec<_> = docs.iter().flat_map(|e| e.links.iter()).collect();
@@ -227,14 +227,14 @@ mod tests {
         crate::vfs::create_dir_all(old.parent().unwrap()).unwrap();
         crate::vfs::write(&old, b"an older picture").unwrap();
         let mut s = Store::open_at(root.clone()).unwrap();
-        let a = s.import_guides(&bundle(false), "Quiet Guide").unwrap();
+        let a = s.import_guides(&bundle(crate::guides::Language::En), "QingYu Guide").unwrap();
         assert_eq!(crate::vfs::read(&old).unwrap(), b"an older picture");
         let mut s = Store::open_at(root.clone()).unwrap();
         let list = s.list();
-        check_folder(&mut s, &list, &a, false, "guides-2");
+        check_folder(&mut s, &list, &a, crate::guides::Language::En, "guides-2");
         let all = |dir: &Path| { let mut v = vec![]; fn walk(d: &Path, v: &mut Vec<PathBuf>) { for e in crate::vfs::read_dir(d).unwrap().flatten() { let p = e.path(); if p.fs_is_dir() { walk(&p, v) } else { v.push(p) } } } walk(dir, &mut v); v };
         // Nothing the import wrote still names `.assets/guides/` (a 数据库's attachment, the 画板's picture).
-        for p in all(&root.join("Quiet Guide")).into_iter().chain(all(&root.join(".assets/guides-2"))) {
+        for p in all(&root.join("QingYu Guide")).into_iter().chain(all(&root.join(".assets/guides-2"))) {
             let bytes = crate::vfs::read(&p).unwrap();
             assert!(!bytes.windows(15).any(|w| w == b".assets/guides/"), "{} names the old pictures", p.display());
         }
@@ -247,22 +247,22 @@ mod tests {
         let root = library();
         let mut s = Store::open_at(root.clone()).unwrap();
         let journal = s.track_file_changes();
-        let a = s.import_guides(&bundle(false), "Quiet Guide").unwrap();
+        let a = s.import_guides(&bundle(crate::guides::Language::En), "QingYu Guide").unwrap();
         let changes = journal.take();
         assert!(changes.len() > 15 && changes.iter().all(|c| c.before.is_none() && c.after.is_some()), "{}", changes.len());
         s.list();
         s.apply_file_history(&changes, false).unwrap();
-        assert!(s.list().iter().all(|e| !e.meta.rel.starts_with("Quiet Guide")));
-        assert!(!root.join("Quiet Guide").fs_exists());
+        assert!(s.list().iter().all(|e| !e.meta.rel.starts_with("QingYu Guide")));
+        assert!(!root.join("QingYu Guide").fs_exists());
         s.apply_file_history(&changes, true).unwrap();
         let list = s.list();
-        check_folder(&mut s, &list, &a, false, "guides");
+        check_folder(&mut s, &list, &a, crate::guides::Language::En, "guides");
         // Imported again after an undo: other ids, the trash's left alone.
         s.apply_file_history(&changes, false).unwrap();
-        let b = s.import_guides(&bundle(false), "Quiet Guide").unwrap();
+        let b = s.import_guides(&bundle(crate::guides::Language::En), "QingYu Guide").unwrap();
         assert_ne!(a, b);
         let list = s.list();
-        check_folder(&mut s, &list, &b, false, "guides");
+        check_folder(&mut s, &list, &b, crate::guides::Language::En, "guides");
         crate::vfs::remove_dir_all(&root).unwrap();
     }
 }

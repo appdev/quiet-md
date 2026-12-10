@@ -106,7 +106,7 @@ impl Doc {
 
     fn cell_ops(&self, tid: TableId, cells: Vec<(RecId, FieldId, Value)>) -> Vec<BaseOp> {
         let Some(t) = self.base.table(tid) else { return vec![] };
-        let cells: Vec<(RecId, FieldId, Value)> = cells.into_iter().filter(|(_, f, _)| t.field(*f).is_some_and(|f| !f.ty.computed())).map(|(r, f, v)| {
+        let cells: Vec<(RecId, FieldId, Value)> = cells.into_iter().filter(|(r, f, _)| t.field(*f).is_some_and(|f| !f.ty.computed()) && !self.base.locked.contains(&(*r, *f))).map(|(r, f, v)| {
             // a 单向 link to one record keeps one
             let v = match (&v, t.field(f)) { (Value::Links(l), Some(fl)) if fl.opts.single && l.len() > 1 => Value::Links(vec![l[l.len() - 1]]), _ => v };
             (r, f, v)

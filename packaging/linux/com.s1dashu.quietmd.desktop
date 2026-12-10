@@ -1,6 +1,12 @@
 [Desktop Entry]
 Type=Application
-Name=Quiet
+Name=QingYu
+Name[zh]=轻羽
+Name[zh_CN]=轻羽
+Name[zh_SG]=轻羽
+Name[zh_TW]=輕羽
+Name[zh_HK]=輕羽
+Name[zh_MO]=輕羽
 Comment=Local notes
 Exec=quiet_md %U
 Icon=com.s1dashu.quietmd

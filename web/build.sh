@@ -2,7 +2,7 @@
 # Build the web demo (wasm32) into an output folder: quiet_md.js, the optimized
 # wasm, assets-late.bin, fonts/ and index.html. Libraries go into <out>/libraries/ separately
 # (web/bundle.py).
-# usage: [FAST=1] web/build.sh <out dir>
+# usage: [FAST=1] [SELFHOST=1] web/build.sh <out dir>
 # Needs: rustup target wasm32-unknown-unknown, wasm-bindgen-cli matching
 # Cargo.lock's wasm-bindgen (WASM_BINDGEN=<path> to override), wasm-opt (binaryen).
 set -e
@@ -15,7 +15,16 @@ wb=${WASM_BINDGEN:-$HOME/.local/wasm-bindgen-$ver/bin/wasm-bindgen}
 cd "$repo"
 # FAST=1: the everyday release profile and no wasm-opt, for quick rebuilds.
 profile=${FAST:+release}; profile=${profile:-web}
-cargo build --profile $profile --target wasm32-unknown-unknown --bin quiet_md
+features=()
+if [[ -n "$SELFHOST" ]]; then
+  features=(--features web-library)
+  # Apple's clang lacks the WebAssembly target used by sqlite-wasm-rs.
+  if [[ -z "$CC_wasm32_unknown_unknown" && $(uname -s) == Darwin ]] && command -v brew > /dev/null; then
+    llvm="$(brew --prefix llvm)/bin/clang"
+    [[ ! -x "$llvm" ]] || export CC_wasm32_unknown_unknown="$llvm"
+  fi
+fi
+cargo build --locked --profile $profile --target wasm32-unknown-unknown --bin quiet_md ${features[@]}
 "$wb" --target web --no-typescript --out-dir "$out" "${CARGO_TARGET_DIR:-target}/wasm32-unknown-unknown/$profile/quiet_md.wasm"
 if [ -z "$FAST" ] && command -v wasm-opt > /dev/null; then
   wasm-opt -Oz --enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext --enable-mutable-globals --enable-reference-types \
@@ -26,4 +35,8 @@ cp "${CARGO_TARGET_DIR:-target}/wasm32-unknown-unknown/$profile/assets-late.bin"
 mkdir -p "$out/fonts" "$out/libraries"
 cp "$here"/fonts/* "$out/fonts/"
 cp "$here/index.html" "$out/"
+if [[ -n "$SELFHOST" ]]; then
+  sed 's@<!-- self-host configuration -->@<script>window.QUIET_SELFHOST = true;</script>@' "$here/index.html" > "$out/index.html"
+  cp "$here/qingyu.html" "$out/"
+fi
 ls -la "$out/quiet_md_bg.wasm"

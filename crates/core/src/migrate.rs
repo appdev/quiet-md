@@ -290,7 +290,7 @@ pub(super) fn run(root: &Path, warnings: &mut Vec<String>) -> Result<MigrationRe
     let report = |docs, folders| MigrationReport { docs, folders, backup: internal.join(BACKUP) };
     if internal.join("format.json").fs_is_file() { finish(root, warnings); return Ok(report(0, 0)); }
     let format = reread::<FormatMarker>(&root.join("format.json")).map_or(0, |m| m.format);
-    anyhow::ensure!(format <= 3, "这个文档库由更新版本的 Quiet 创建，请升级后再打开");
+    anyhow::ensure!(format <= 3, "这个文档库由更新版本的轻羽创建，请升级后再打开");
     if let Some(plan) = reread::<Plan>(&internal.join(PLAN)) { settle(root, &plan, warnings); }
     // A backup of an earlier move (the user went back since) is kept apart.
     if internal.join(BACKUP).fs_exists() { crate::vfs::rename(internal.join(BACKUP), internal.join(format!("{BACKUP}-{}", now())))?; }
@@ -537,7 +537,7 @@ fn migrate(root: &Path, format: u32, plan: &mut Plan, warnings: &mut Vec<String>
         let _ = n;
         let mut f = crate::vfs::OpenOptions::new().write(true).create_new(true).open(abs(rel)).with_context(|| format!("无法写入 {rel}"))?;
         f.write_all(text.as_bytes())?;
-        f.sync_all()?;
+        crate::vfs::sync_all(&f)?;
     }
     // The 回收站: same files under `.quiet/trash/`, same index.
     let trash_dir = internal.join("trash");

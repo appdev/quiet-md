@@ -1,4 +1,4 @@
-<h1 align="center">Quiet</h1>
+<h1 align="center">QingYu</h1>
 
 <p align="center">
   <b>Notas rápidas y tranquilas que viven en tu ordenador.</b><br>
@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/s1dashu/quiet-md/releases/latest"><img src="https://img.shields.io/github/v/release/s1dashu/quiet-md?label=release&color=2f6feb" alt="Última versión"></a>
+  <a href="https://github.com/appdev/QingYu/releases/latest"><img src="https://img.shields.io/github/v/release/appdev/QingYu?label=release&color=2f6feb" alt="Última versión"></a>
   <a href="https://github.com/s1dashu/quiet-md/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/s1dashu/quiet-md/ci.yml?branch=main&event=schedule&label=CI" alt="Estado de CI"></a>
   <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-lightgrey" alt="macOS, Windows y Linux">
   <img src="https://img.shields.io/badge/built%20with-Rust%20%2B%20GPUI-dea584?logo=rust" alt="Hecha con Rust y GPUI">
@@ -19,15 +19,15 @@
 </p>
 
 <p align="center">
-  <a href="https://download.quiet.md/latest/quiet-md-macos-arm64.dmg"><img src="../../docs/images/download-macos.svg" height="56" alt="Descargar para macOS"></a>
+  <a href="https://qynotes.com/#download"><img src="../../docs/images/download-macos.svg" height="56" alt="Descargar para macOS"></a>
   &nbsp;
-  <a href="https://download.quiet.md/latest/quiet-md-windows-x64-setup.exe"><img src="../../docs/images/download-windows.svg" height="56" alt="Descargar para Windows"></a>
+  <a href="https://qynotes.com/#download"><img src="../../docs/images/download-windows.svg" height="56" alt="Descargar para Windows"></a>
   &nbsp;
-  <a href="https://download.quiet.md/latest/quiet-md-x86_64.AppImage"><img src="../../docs/images/download-linux.svg" height="56" alt="Descargar para Linux"></a>
+  <a href="https://qynotes.com/#download"><img src="../../docs/images/download-linux.svg" height="56" alt="Descargar para Linux"></a>
 </p>
 
 <p align="center">
-  <a href="https://quiet.md/?lang=en"><b>Sitio web</b></a> ·
+  <a href="https://qynotes.com/en/"><b>Sitio web</b></a> ·
   <a href="#descarga"><b>Descarga</b></a> ·
   <a href="#funciones">Funciones</a> ·
   <a href="#rendimiento">Rendimiento</a> ·
@@ -35,15 +35,15 @@
 </p>
 
 <p align="center">
-  <img src="../../docs/images/readme-home.webp" width="100%" alt="Quiet sobre una pradera en pixel art: la barra lateral muestra las carpetas y la página de la carpeta principal presenta cada carpeta como una pila de tarjetas de notas con imágenes.">
+  <img src="../../docs/images/readme-home.webp" width="100%" alt="QingYu sobre una pradera en pixel art: la barra lateral muestra las carpetas y la página de la carpeta principal presenta cada carpeta como una pila de tarjetas de notas con imágenes.">
 </p>
 
 > [!NOTE]
-> Quiet está en **beta** y cambia rápido. Si encuentras un error o tienes una idea, [abre un issue](https://github.com/s1dashu/quiet-md/issues). Por ahora preferimos issues antes que pull requests: tenemos poco tiempo para revisar PR.
+> QingYu está en **beta** y cambia rápido. Si encuentras un error o tienes una idea, [abre un issue](https://github.com/s1dashu/quiet-md/issues). Por ahora preferimos issues antes que pull requests: tenemos poco tiempo para revisar PR.
 
-## Por qué Quiet
+## Por qué QingYu
 
-**📁 Tus notas son archivos, sin más.** Sin cuenta, sin nube y, por defecto, nada sale a la red (salvo la comprobación opcional de actualizaciones, los recuentos de uso anónimos que la app y la herramienta de línea de comandos `quiet` envían una vez al día —solo recuentos, como cuántas veces se abrió la app; se desactivan en Ajustes › Red y privacidad › Estadísticas de uso anónimas— y las fuentes que tú provocas: la manuscrita para chino, japonés y coreano la primera vez que una pizarra la necesita, y una fuente de documento descargable cuando la eliges). Cada carpeta de la barra lateral es una carpeta real de tu disco, y cada nota es un archivo con el nombre de su título: `.md` para Markdown y `.xml` para documentos enriquecidos. Sincronízalas con iCloud, Git o lo que prefieras. Si algún día dejas Quiet, tus archivos siguen exactamente donde estaban.
+**📁 Tus notas son archivos, sin más.** Sin cuenta, sin nube y, por defecto, nada sale a la red (salvo la comprobación opcional de actualizaciones, los recuentos de uso anónimos que la app y la herramienta de línea de comandos `quiet` envían una vez al día —solo recuentos, como cuántas veces se abrió la app; se desactivan en Ajustes › Red y privacidad › Estadísticas de uso anónimas— y las fuentes que tú provocas: la manuscrita para chino, japonés y coreano la primera vez que una pizarra la necesita, y una fuente de documento descargable cuando la eliges). Cada carpeta de la barra lateral es una carpeta real de tu disco, y cada nota es un archivo con el nombre de su título: `.md` para Markdown y `.xml` para documentos enriquecidos. Sincronízalas con iCloud, Git o lo que prefieras. Si algún día dejas QingYu, tus archivos siguen exactamente donde estaban.
 
 **⚡ Nativa, y rápida.** Toda la interfaz la dibujan en la GPU Rust y [GPUI](https://www.gpui.rs/). Sin Electron, sin WebView. En una nota de un millón de caracteres, escribir cuesta unos 5 ms por fotograma, y una pantalla de 120 Hz da 8,3.
 
@@ -54,7 +54,7 @@
 ### Escribir
 
 <p align="center">
-  <img src="../../docs/images/readme-write.webp" width="100%" alt="Una nota larga abierta en Quiet, con encabezados, fórmulas en línea y una tabla de concentraciones de iones.">
+  <img src="../../docs/images/readme-write.webp" width="100%" alt="Una nota larga abierta en QingYu, con encabezados, fórmulas en línea y una tabla de concentraciones de iones.">
 </p>
 
 Encabezados, listas, tareas, citas, avisos destacados, columnas, tablas con celdas combinadas, código con resaltado de sintaxis, fórmulas LaTeX, imágenes, archivos y portadas. Los atajos de Markdown funcionan mientras escribes y el menú `/` tiene todo lo demás. Menciona otra nota para enlazarla; esa nota mostrará sus referencias inversas. Las bases de datos guardan registros con campos de selección, fecha, número, fórmula, búsqueda y relación, en vistas que filtras, ordenas y agrupas; cada celda de una columna Notas es una nota de verdad. El menú … tiene Modo concentración y Modo máquina de escribir, ⌘⇧F activa Enfoque de párrafo, y Visualización › Acercar agranda solo el texto.
@@ -62,7 +62,7 @@ Encabezados, listas, tareas, citas, avisos destacados, columnas, tablas con celd
 ### Dibujar
 
 <p align="center">
-  <img src="../../docs/images/readme-board.webp" width="100%" alt="Una pizarra en Quiet: imágenes y mapas dispuestos con etiquetas manuscritas, cajas y flechas que los unen.">
+  <img src="../../docs/images/readme-board.webp" width="100%" alt="Una pizarra en QingYu: imágenes y mapas dispuestos con etiquetas manuscritas, cajas y flechas que los unen.">
 </p>
 
 Las pizarras son un tablero portado de Excalidraw: formas, flechas que siguen unidas, trazo libre, texto, notas adhesivas, marcos e imágenes. Ponla dentro de una nota o guárdala como archivo `.excalidraw`, que excalidraw.com abre directamente. Haz zoom pellizcando en el trackpad; una pizarra con 10.000 formas sigue fluida.
@@ -106,27 +106,27 @@ Importar desde otra app… (en el menú Archivo) busca en el ordenador tus bibli
 ## Descarga
 
 <p align="center">
-  <a href="https://download.quiet.md/latest/quiet-md-macos-arm64.dmg"><img src="../../docs/images/download-macos.svg" height="56" alt="Descargar para macOS"></a>
+  <a href="https://qynotes.com/#download"><img src="../../docs/images/download-macos.svg" height="56" alt="Descargar para macOS"></a>
   &nbsp;
-  <a href="https://download.quiet.md/latest/quiet-md-windows-x64-setup.exe"><img src="../../docs/images/download-windows.svg" height="56" alt="Descargar para Windows"></a>
+  <a href="https://qynotes.com/#download"><img src="../../docs/images/download-windows.svg" height="56" alt="Descargar para Windows"></a>
   &nbsp;
-  <a href="https://download.quiet.md/latest/quiet-md-x86_64.AppImage"><img src="../../docs/images/download-linux.svg" height="56" alt="Descargar para Linux"></a>
+  <a href="https://qynotes.com/#download"><img src="../../docs/images/download-linux.svg" height="56" alt="Descargar para Linux"></a>
 </p>
 
 | Plataforma | Paquete | Requisitos |
 |---|---|---|
-| **macOS** (Apple Silicon) | [quiet-md-macos-arm64.dmg](https://download.quiet.md/latest/quiet-md-macos-arm64.dmg) | macOS 13 o posterior |
-| **Windows** (x64) | [quiet-md-windows-x64-setup.exe](https://download.quiet.md/latest/quiet-md-windows-x64-setup.exe) | Windows 10 versión 1809 o posterior |
-| **Linux** (x86_64, experimental) | [quiet-md-x86_64.AppImage](https://download.quiet.md/latest/quiet-md-x86_64.AppImage) | glibc 2.35 o posterior (Ubuntu 22.04 o más reciente) |
-| **macOS** (Intel) | [quiet-md-macos-x86_64.dmg](https://download.quiet.md/latest/quiet-md-macos-x86_64.dmg) | macOS 13 o posterior |
+| **macOS** (Apple Silicon) | [quiet-md-macos-arm64.dmg](https://qynotes.com/#download) | macOS 13 o posterior |
+| **Windows** (x64) | [quiet-md-windows-x64-setup.exe](https://qynotes.com/#download) | Windows 10 versión 1809 o posterior |
+| **Linux** (x86_64, experimental) | [quiet-md-x86_64.AppImage](https://qynotes.com/#download) | glibc 2.35 o posterior (Ubuntu 22.04 o más reciente) |
+| **macOS** (Intel) | [quiet-md-macos-x86_64.dmg](https://qynotes.com/#download) | macOS 13 o posterior |
 
-- **macOS**: abre el `.dmg`, arrastra Quiet al acceso directo de Aplicaciones que hay al lado y ábrela desde Aplicaciones. La app y la imagen de disco están firmadas y notarizadas por Apple. El `.zip` de la página de Releases contiene la misma app; es lo que descargan las actualizaciones integradas. También puedes instalarla con Homebrew: `brew install --cask quiet-md` (también pone `quiet` en tu PATH).
+- **macOS**: abre el `.dmg`, arrastra QingYu al acceso directo de Aplicaciones que hay al lado y ábrela desde Aplicaciones. La app y la imagen de disco están firmadas y notarizadas por Apple. El `.zip` de la página de Releases contiene la misma app; es lo que descargan las actualizaciones integradas. También puedes instalarla con Homebrew: `brew install --cask quiet-md` (también pone `quiet` en tu PATH).
 - **Windows**: ejecuta el instalador. Por defecto se instala solo para el usuario actual, y desinstalarla nunca borra tus notas. Si aparece SmartScreen en el primer arranque, haz clic en **Más información → Ejecutar de todas formas**.
 - **Linux** (experimental): `chmod +x quiet-md-*.AppImage` y ejecútala; sin FUSE, añade `--appimage-extract-and-run`. La AppImage admite actualizaciones desde la app a partir de la 0.1.10; las versiones de Linux anteriores necesitan una instalación manual una sola vez. Por ahora solo se ha probado a mano en Omarchy con Wayland; consulta las [notas para Linux](../../CONTRIBUTING.md#linux-experimental).
 
-También puedes descargarla desde [quiet.md](https://quiet.md/?lang=en). Todas las versiones y sus sumas SHA-256 están en [GitHub Releases](https://github.com/s1dashu/quiet-md/releases).
+También puedes descargarla desde [quiet.md](https://qynotes.com/en/). Todas las versiones y sus sumas SHA-256 están en [GitHub Releases](https://github.com/appdev/QingYu/releases).
 
-En el primer arranque, Quiet abre directamente una carpeta **Quiet Notes** en tus Documentos (o la carpeta `Quiet.md` que creó una versión anterior) con la guía **Getting started**: un recorrido de diez minutos por las funciones principales. Nunca sobrescribe las notas que ya tengas. Añade otras carpetas o trae notas de otras apps cuando quieras, desde el menú Archivo.
+En el primer arranque, QingYu abre directamente una carpeta **Quiet Notes** en tus Documentos (o la carpeta `Quiet.md` que creó una versión anterior) con la guía **Getting started**: un recorrido de diez minutos por las funciones principales. Nunca sobrescribe las notas que ya tengas. Añade otras carpetas o trae notas de otras apps cuando quieras, desde el menú Archivo.
 
 ## Rendimiento
 
@@ -150,7 +150,7 @@ Una pantalla de 120 Hz da 8.3 ms a cada fotograma. Incluso en el P95 de un docum
 
 ## Colaboradores
 
-Gracias a todas las personas que han ayudado a construir Quiet. Los issues son bienvenidos; por ahora los preferimos a los pull requests. Cómo compilar, probar y las convenciones de código están en [CONTRIBUTING.md](../../CONTRIBUTING.md).
+Gracias a todas las personas que han ayudado a construir QingYu. Los issues son bienvenidos; por ahora los preferimos a los pull requests. Cómo compilar, probar y las convenciones de código están en [CONTRIBUTING.md](../../CONTRIBUTING.md).
 
 [![Colaboradores](https://raw.githubusercontent.com/s1dashu/quiet-md/contributors-assets/docs/images/contributors.svg?v=1)](https://github.com/s1dashu/quiet-md/graphs/contributors)
 
@@ -162,13 +162,14 @@ Si usas WeChat, escanea el código de abajo para unirte a nuestro grupo de usuar
 
 ## Novedades recientes
 
-- **0.2.4** (8 dic): pestañas y paneles divididos, comentarios, corrector ortográfico, una fila de información del documento, propiedades en Markdown y una vista en mosaico para las imágenes; la primera sincronización es varias veces más rápida, se puede iniciar sesión con un código por correo o con Apple, y muchas correcciones de sincronización.
+- **0.2.4** (9 dic): pestañas y paneles divididos, comentarios, corrector ortográfico, una fila de información del documento, propiedades en Markdown y una vista en mosaico para las imágenes; la primera sincronización es varias veces más rápida, se puede iniciar sesión con un código por correo o con Apple, y muchas correcciones de sincronización.
   - **Pestañas y paneles divididos**: ⌘T abre una pestaña, ⌘W la cierra, ⇧⌘T vuelve a abrirla; arrastra una pestaña o una página de la barra lateral al borde de un panel para dividirlo en horizontal o vertical; ⌘-clic o clic central abre una pestaña detrás. El + de la cabecera abre el menú Nuevo, y el modo Máquina de escribir pasa a ⌃⌘T.
   - **Comentarios**: sobre texto, un bloque o la página entera (⌘⌥M), en una columna junto al texto; responde, reacciona, menciona con @ y resuelve; los Comentarios de una carpeta los reúnen todos. Los archivos Markdown quedan como estaban, y los comentarios se sincronizan.
   - **Sincronización**: 1.000 notas suben en unos 20 s en vez de 70 y bajan en unos 10; inicia sesión con un código por correo o con Apple; Gestionar almacenamiento libera espacio en la nube; funciona tras proxies PAC y SOCKS (Ajustes › Red y privacidad › Proxy); se sincronizan imágenes y PDF en cualquier lugar de la carpeta, carpetas vacías y carpetas principales renombradas.
   - **Escritura**: revisión ortográfica y gramatical con el corrector del sistema; una fila bajo el título con cuándo se creó y modificó la nota; el front matter como panel de propiedades; enlaces de referencia en Markdown (#598).
   - **Carpetas y tablas**: una vista en mosaico para carpetas de imágenes; desactiva el ajuste de línea por columna de tabla o campo de tabla de datos; las celdas copiadas de WPS o Excel se pegan como tabla; las bases de datos de SiYuan se importan como tablas de datos.
   - **Además**: añadir un proyecto de código ya no pide confirmación; un botón verde de actualización en la cabecera; Copiar ruta en el menú del documento; correcciones para adjuntos en Windows (#596) y títulos de derecha a izquierda (#597).
+  - **Android (beta)**: por primera vez, un APK arm64 firmado para descargar desde la página de la versión; se sincroniza con la misma cuenta.
 - **0.2.3** (5 dic): corrige el inicio de sesión con Google para la sincronización en el escritorio, que fallaba en 0.2.2.
 - **0.2.2** (5 dic): sincronización entre dispositivos (beta), modo Vim, búsqueda por pinyin, texto justificado y sangría de primera línea, un orden propio para cada carpeta, control total con el teclado y vuelven los diagramas Mermaid; casi nada de CPU en reposo; los archivos Markdown y las bóvedas de Obsidian se conservan con mucha más fidelidad.
 - **0.2.1** (1 dic): la app pasa a llamarse Quiet, las bibliotecas grandes usan mucha menos memoria y van más fluidas, y llegan muchas correcciones de lo que se reportó tras la 0.2.0.
@@ -188,7 +189,7 @@ Si usas WeChat, escanea el código de abajo para unirte a nuestro grupo de usuar
 - **0.1.2** (4 nov): los menús y atajos estándar de macOS; el icono del Dock vuelve a abrir una ventana.
 - **0.1.1** (3 nov): primera versión para Windows x64.
 
-Las notas completas de cada versión están en [Releases](https://github.com/s1dashu/quiet-md/releases).
+Las notas completas de cada versión están en [Releases](https://github.com/appdev/QingYu/releases).
 
 ## Licencia
 

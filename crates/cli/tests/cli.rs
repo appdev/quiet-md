@@ -25,7 +25,7 @@ fn library(docs: &[(&str, &str)]) -> PathBuf {
 }
 
 fn quiet(lib: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_quiet")).env("QUIET_NO_TELEMETRY", "1").arg("--library").arg(lib).args(args).output().unwrap()
+    Command::new(env!("CARGO_BIN_EXE_qingyu")).env("QUIET_NO_TELEMETRY", "1").arg("--library").arg(lib).args(args).output().unwrap()
 }
 
 fn ok(lib: &Path, args: &[&str]) -> String {
@@ -147,7 +147,7 @@ fn set_turns_heading_auto_numbering_on_and_off() {
     assert!(String::from_utf8_lossy(&o.stderr).starts_with("error[bad_args]"));
     let o = quiet(&lib, &["read", "Plan", "--seq-auto"]);
     assert_eq!(o.status.code(), Some(2));
-    assert!(String::from_utf8_lossy(&o.stderr).contains("apply to `quiet set` only"));
+    assert!(String::from_utf8_lossy(&o.stderr).contains("apply to `qingyu set` only"));
     // A Markdown page cannot keep heading numbering: refused, and its file is untouched.
     ok(&lib, &["new", "Note", "--kind", "md", "--md", "## T"]);
     let before = std::fs::read(lib.join("Note.md")).unwrap();
@@ -389,7 +389,7 @@ fn every_command_has_help() {
     let lib = library(&[]);
     for c in ["ls", "find", "outline", "read", "blocks", "links", "path", "check", "new", "mkdir", "insert", "replace", "delete", "move", "set", "rename", "mv", "rm", "table", "board", "history", "restore", "trash", "untrash", "import", "run", "call", "mcp", "guide", "telemetry", "folders", "open", "duplicate", "pin", "replace-text", "tidy-spacing", "settings", "assets", "info", "props", "convert", "export", "batch", "log", "revert", "git"] {
         let out = ok(&lib, &["help", c]);
-        assert!(out.starts_with(&format!("quiet {c}")), "{c}: {out}");
+        assert!(out.starts_with(&format!("qingyu {c}")), "{c}: {out}");
     }
     assert!(ok(&lib, &["insert", "--help"]).contains("--after"));
 }
@@ -398,7 +398,7 @@ fn every_command_has_help() {
 fn serves_mcp() {
     use std::io::Write;
     let lib = library(&[("Plan", PLAN)]);
-    let mut child = Command::new(env!("CARGO_BIN_EXE_quiet")).env("QUIET_NO_TELEMETRY", "1").args(["mcp", "--library"]).arg(&lib)
+    let mut child = Command::new(env!("CARGO_BIN_EXE_qingyu")).env("QUIET_NO_TELEMETRY", "1").args(["mcp", "--library"]).arg(&lib)
         .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).spawn().unwrap();
     let msgs = [
         r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{}}}"#,
@@ -542,7 +542,7 @@ fn the_guide_is_the_skills_reference() {
 
 /// `quiet` counting into `usage` (a file of the test's own), nothing in the environment turning it off.
 fn counted(lib: &Path, usage: &Path, args: &[&str], url: Option<&str>) -> Output {
-    let mut c = Command::new(env!("CARGO_BIN_EXE_quiet"));
+    let mut c = Command::new(env!("CARGO_BIN_EXE_qingyu"));
     c.env_remove("QUIET_NO_TELEMETRY").env_remove("DO_NOT_TRACK").env_remove("CI").env("QUIET_MD_HOME", lib).env("QUIET_TELEMETRY_FILE", usage);
     c.env("QUIET_TELEMETRY_URL", url.unwrap_or("http://127.0.0.1:9/never"));
     c.args(args).output().unwrap()
@@ -552,16 +552,20 @@ fn counted(lib: &Path, usage: &Path, args: &[&str], url: Option<&str>) -> Output
 fn usage_is_counted_by_command_name_only() {
     let lib = library(&[("Secret plan", PLAN)]);
     let usage = lib.with_extension("usage.json");
+    let old_id = "0b8e8f2e-3c4a-4b7e-9d55-5f6f7a8b9c0d";
+    std::fs::write(&usage, serde_json::json!({ "id": old_id, "noticed": true, "days": { "2020-01-01": { "runs": 9 } } }).to_string()).unwrap();
     let first = counted(&lib, &usage, &["read", "Secret plan"], None);
-    assert!(String::from_utf8_lossy(&first.stderr).contains("quiet telemetry off"), "said once that it counts");
+    assert!(String::from_utf8_lossy(&first.stderr).contains("qingyu telemetry off"), "said once that it counts");
     let again = counted(&lib, &usage, &["table", "add", "Secret plan", "--set", "x=1"], None);
-    assert!(!String::from_utf8_lossy(&again.stderr).contains("quiet telemetry off"));
+    assert!(!String::from_utf8_lossy(&again.stderr).contains("qingyu telemetry off"));
     let v: serde_json::Value = serde_json::from_slice(&std::fs::read(&usage).unwrap()).unwrap();
     let today = v["days"].as_object().unwrap().values().next().unwrap().clone();
     assert_eq!((today["runs"].as_u64(), today["errors"].as_u64()), (Some(2), Some(1)));
     assert_eq!(today["commands"]["table add"], 1);
     let text = std::fs::read_to_string(&usage).unwrap();
     assert!(!text.contains("Secret") && !text.contains("x=1"), "no names, no arguments: {text}");
+    assert_ne!(v["id"], old_id);
+    assert!(v["days"].get("2020-01-01").is_none());
     // Off: forgotten, and nothing more is counted.
     counted(&lib, &usage, &["telemetry", "off"], None);
     counted(&lib, &usage, &["ls"], None);
@@ -580,6 +584,11 @@ fn usage_is_counted_by_command_name_only() {
     std::fs::write(lib.join(".quiet/preferences.json"), r#"{"auto_update": true, "usage_stats": false}"#).unwrap();
     counted(&lib, &third, &["ls"], None);
     assert!(!third.exists());
+    std::fs::write(lib.join(".quiet/preferences.json"), r#"{"usage_stats": true}"#).unwrap();
+    std::fs::write(&third, r#"{"enabled":false,"noticed":true}"#).unwrap();
+    counted(&lib, &third, &["ls"], None);
+    let v: serde_json::Value = serde_json::from_slice(&std::fs::read(&third).unwrap()).unwrap();
+    assert!(v.get("days").is_none() && v["enabled"] == false, "{v}");
 }
 
 #[test]
@@ -587,9 +596,9 @@ fn finished_days_are_sent_and_forgotten() {
     use std::io::{Read, Write};
     let lib = library(&[]);
     let usage = lib.with_extension("usage.json");
-    std::fs::write(&usage, r#"{"id":"0b8e8f2e-3c4a-4b7e-9d55-5f6f7a8b9c0d","noticed":true,"days":{"2020-01-01":{"runs":3,"errors":0,"commands":{"read":3}},"2999-01-01":{"runs":1,"errors":0,"commands":{"ls":1}}}}"#).unwrap();
+    std::fs::write(&usage, r#"{"v":2,"id":"0b8e8f2e-3c4a-4b7e-9d55-5f6f7a8b9c0d","noticed":true,"days":{"2020-01-01":{"runs":3,"errors":1,"commands":{"read":3,"private text":1}},"2999-01-01":{"runs":1,"errors":0,"commands":{"ls":1}}}}"#).unwrap();
     let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let url = format!("http://{}/v1/cli", server.local_addr().unwrap());
+    let url = format!("http://{}/v2/", server.local_addr().unwrap());
     let got = std::thread::spawn(move || {
         let (mut s, _) = server.accept().unwrap();
         let mut buf = vec![0u8; 65536];
@@ -604,16 +613,29 @@ fn finished_days_are_sent_and_forgotten() {
             }
             if n == 0 { break; }
         }
-        s.write_all(b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n").unwrap();
+        s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nOK").unwrap();
         String::from_utf8_lossy(&req).to_string()
     });
     let o = counted(&lib, &usage, &["__send-usage"], Some(&url));
     assert!(o.status.success());
     let req = got.join().unwrap();
-    assert!(req.starts_with("POST /v1/cli"), "{req}");
+    assert!(req.starts_with("POST /v2/"), "{req}");
+    assert!(!req.contains("0b8e8f2e-3c4a-4b7e-9d55-5f6f7a8b9c0d") && !req.contains("private text"), "{req}");
     let body: serde_json::Value = serde_json::from_str(&req[req.find("\r\n\r\n").unwrap() + 4..]).unwrap();
-    assert_eq!(body["days"].as_array().unwrap().len(), 1, "today's (here: a future day) is not finished: {body}");
-    assert_eq!(body["days"][0]["commands"]["read"], 3);
+    let signals = body.as_array().unwrap();
+    assert_eq!(signals.len(), 3);
+    for signal in signals {
+        assert_eq!(signal["appID"], "FD2AA2A4-4112-43B3-AEBE-8C240A77E048");
+        assert_eq!(signal["payload"]["QingYu.Usage.day"], "2020-01-01");
+        assert_eq!(signal["clientUser"].as_str().unwrap().len(), 64);
+    }
+    assert_eq!(signals[0]["type"], "Cli.dailyUsage");
+    assert_eq!(signals[0]["floatValue"], 3);
+    assert_eq!(signals[1]["type"], "Cli.errors");
+    assert_eq!(signals[1]["floatValue"], 1);
+    assert_eq!(signals[2]["type"], "Cli.commandRuns");
+    assert_eq!(signals[2]["payload"]["QingYu.Usage.command"], "read");
+    assert_eq!(signals[2]["floatValue"], 3);
     let left: serde_json::Value = serde_json::from_slice(&std::fs::read(&usage).unwrap()).unwrap();
     assert!(left["days"].get("2020-01-01").is_none() && left["days"].get("2999-01-01").is_some());
 }
@@ -647,7 +669,7 @@ fn top_folders(list: &[(&str, &[(&str, &str)])]) -> (Vec<PathBuf>, PathBuf) {
 
 /// `quiet` on the top-level folders in `file`, as it runs beside the app (no --library).
 fn folders_run(file: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_quiet")).env("QUIET_NO_TELEMETRY", "1").env_remove("QUIET_MD_HOME").env("QUIET_MD_FOLDERS", file).args(args).output().unwrap()
+    Command::new(env!("CARGO_BIN_EXE_qingyu")).env("QUIET_NO_TELEMETRY", "1").env_remove("QUIET_MD_HOME").env("QUIET_MD_FOLDERS", file).args(args).output().unwrap()
 }
 
 fn folders_ok(file: &Path, args: &[&str]) -> String {
@@ -881,7 +903,7 @@ fn folders_add_list_and_remove() {
 fn open_hands_over_a_link() {
     let (_, file) = top_folders(&[("Work", &[("Plan", PLAN)])]);
     let caught = file.with_file_name("links.txt");
-    let run = |args: &[&str]| Command::new(env!("CARGO_BIN_EXE_quiet")).env("QUIET_NO_TELEMETRY", "1").env_remove("QUIET_MD_HOME").env("QUIET_MD_FOLDERS", &file).env("QUIET_MD_OPEN_LOG", &caught).args(args).output().unwrap();
+    let run = |args: &[&str]| Command::new(env!("CARGO_BIN_EXE_qingyu")).env("QUIET_NO_TELEMETRY", "1").env_remove("QUIET_MD_HOME").env("QUIET_MD_FOLDERS", &file).env("QUIET_MD_OPEN_LOG", &caught).args(args).output().unwrap();
     let ok = |args: &[&str]| { let o = run(args); assert!(o.status.success(), "{args:?}: {}", String::from_utf8_lossy(&o.stderr)); serde_json::from_slice::<serde_json::Value>(&o.stdout).unwrap() };
     let parse = |v: &serde_json::Value| fdl_core::app_url::Target::parse(v["url"].as_str().unwrap()).unwrap();
     let to_doc = ok(&["--json", "open", "Work/Plan#Tasks", "--dry-run"]);
@@ -953,20 +975,20 @@ fn guide_import_makes_a_folder_of_its_own() {
     let lib = library(&[("Plan", PLAN)]);
     let dry = json(&lib, &["guide", "import", "--lang", "en", "--dry-run"]);
     assert_eq!(dry["committed"], false);
-    assert!(!lib.join("Quiet Guide").exists());
-    for (lang, name) in [("en", "Quiet Guide"), ("zh", "Quiet 指南"), ("en", "Quiet Guide (2)")] {
+    assert!(!lib.join("QingYu Guide").exists());
+    for (lang, name) in [("en", "QingYu Guide"), ("zh", "轻羽指南"), ("zh-TW", "輕羽指南"), ("en", "QingYu Guide (2)")] {
         let v = json(&lib, &["guide", "import", "--lang", lang]);
         assert_eq!(v["changes"][0]["path"], name, "{v}");
         assert!(lib.join(name).is_dir());
     }
     let ls = ok(&lib, &["ls"]);
-    assert!(ls.contains("Plan") && ls.contains("Quiet 指南/"), "{ls}");
-    assert!(ok(&lib, &["ls", "Quiet Guide (2)"]).contains("Welcome to Quiet"));
+    assert!(ls.contains("Plan") && ls.contains("轻羽指南/"), "{ls}");
+    assert!(ok(&lib, &["ls", "QingYu Guide (2)"]).contains("Welcome to QingYu"));
     let check = json(&lib, &["check"]);
     assert_eq!(check["issues"].as_array().map_or(0, Vec::len), 0, "{check}");
     assert!(!quiet(&lib, &["guide", "import", "--lang", "fr"]).status.success());
-    assert!(!quiet(&lib, &["guide", "import", "--in", "Quiet Guide"]).status.success());
-    assert!(ok(&lib, &["guide"]).contains("# quiet"));
+    assert!(!quiet(&lib, &["guide", "import", "--in", "QingYu Guide"]).status.success());
+    assert!(ok(&lib, &["guide"]).starts_with("# qingyu"));
     let _ = std::fs::remove_dir_all(&lib);
 }
 
@@ -975,7 +997,7 @@ fn an_agents_round_is_a_commit_it_can_revert() {
     let lib = library(&[("Plan", PLAN)]);
     // The library's own settings (QUIET_MD_HOME): never this computer's.
     let run = |args: &[&str], env: &[(&str, &str)]| {
-        let mut c = std::process::Command::new(env!("CARGO_BIN_EXE_quiet"));
+        let mut c = std::process::Command::new(env!("CARGO_BIN_EXE_qingyu"));
         c.env("QUIET_NO_TELEMETRY", "1").env("QUIET_MD_HOME", &lib).env_remove("CLAUDECODE").env_remove("CLAUDE_CODE_ENTRYPOINT").env_remove("QUIET_ACTOR").env_remove("CODEX_SANDBOX").env_remove("CODEX_HOME");
         for (k, v) in env { c.env(k, v); }
         let o = c.args(args).output().unwrap();
@@ -1018,4 +1040,31 @@ fn an_agents_round_is_a_commit_it_can_revert() {
     run(&["git", "off"], &[]);
     let out = run(&["insert", "Plan", "--end", "--md", "two"], &[]);
     assert!(!out.contains("recorded in Git") && !out.contains("not recorded"), "{out}");
+}
+
+/// `quiet props` reads and writes 属性 as the panel under the title does:
+/// only the lines of what changed are rewritten in a Markdown file.
+#[test]
+fn props_read_and_write_front_matter() {
+    let lib = library(&[("周报", "本周")]);
+    std::fs::write(lib.join("笔记.md"), "---\n# 读书\ntitle: 三体\n评分: \"5\"\n旧: x\ntags: 日记\n---\n\n正文\n").unwrap();
+    let v = json(&lib, &["props", "笔记"]);
+    let ps = v["properties"].as_array().unwrap();
+    assert_eq!(ps[0], serde_json::json!({ "name": "title", "type": "text", "value": "三体" }));
+    assert_eq!(ps[3], serde_json::json!({ "name": "tags", "type": "list", "value": ["日记"] }));
+    ok(&lib, &["props", "笔记", "--set", "状态=在读", "--set", "截止=2026-12-20", "--add", "tags=科幻,小说", "--type", "评分=number", "--unset", "旧", "--rename", "title=书名"]);
+    assert_eq!(std::fs::read_to_string(lib.join("笔记.md")).unwrap(),
+        "---\n# 读书\n书名: 三体\n评分: 5\ntags:\n  - 日记\n  - 科幻\n  - 小说\n状态: 在读\n截止: 2026-12-20\n---\n\n正文\n");
+    ok(&lib, &["props", "笔记", "--remove", "tags=日记", "--set", "评分=4.5"]);
+    let v = json(&lib, &["props", "笔记"]);
+    let get = |n: &str| v["properties"].as_array().unwrap().iter().find(|p| p["name"] == n).cloned().unwrap();
+    assert_eq!(get("tags")["value"], serde_json::json!(["科幻", "小说"]));
+    assert_eq!(get("评分"), serde_json::json!({ "name": "评分", "type": "number", "value": "4.5" }));
+    assert_eq!(get("截止")["type"], "date");
+    // a Quiet document holds them too; --yaml replaces them all, and nothing left leaves none
+    ok(&lib, &["props", "周报", "--set", "done=true"]);
+    assert_eq!(json(&lib, &["props", "周报"])["properties"][0], serde_json::json!({ "name": "done", "type": "checkbox", "value": true }));
+    ok(&lib, &["props", "笔记", "--yaml", ""]);
+    assert_eq!(std::fs::read_to_string(lib.join("笔记.md")).unwrap(), "正文\n");
+    assert!(!quiet(&lib, &["props", "笔记", "--unset", "无"]).status.success());
 }

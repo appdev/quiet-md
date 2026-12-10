@@ -701,7 +701,7 @@ fn text_toolbar(id: &'static str, pressed: [bool; 6], open: Option<usize>, live:
     }
     // the A shows the last colours (content): the editor's default, the light-yellow highlight
     let hl = crate::editor_theme::bg_color("light-yellow").unwrap_or(color::muted());
-    let a = div().size(px(20.)).rounded(px(2.)).bg(hl).flex().items_center().justify_center().text_size(px(16.)).text_color(crate::theme::on_mark(color::foreground())).child("A");
+    let a = div().size(px(20.)).rounded(px(2.)).bg(hl).flex().items_center().justify_center().text_size(px(16.)).text_color(crate::theme::on_mark(color::foreground(), hl)).child("A");
     bar.child(ButtonGroup::new().child(Button::ghost((id, 20usize)).sized(ButtonSize::Sm).child(a)).child(Button::ghost((id, 21usize)).sized(ButtonSize::Sm).icon("chevron-down").has_popup().selected(open == Some(2))))
         .child(ButtonGroupSeparator::new())
         .child(Button::ghost((id, 22usize)).sized(ButtonSize::Sm).editor_icon("layout-grid").has_popup().selected(open == Some(3)))

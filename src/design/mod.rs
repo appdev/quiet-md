@@ -16,12 +16,14 @@
 mod base;
 pub mod badge;
 pub mod button;
+pub mod calendar;
 pub mod card;
 pub mod control;
 pub mod dialog;
 pub mod field;
 pub mod focus;
 pub mod menu;
+pub mod mobile;
 pub mod scroll;
 pub mod status;
 pub mod toast;
@@ -34,6 +36,7 @@ pub use base::icon;
 pub use badge::{Badge, Kbd, KbdGroup};
 #[allow(unused_imports)]
 pub use button::{Button, ButtonSize, ButtonVariant};
+pub use calendar::Calendar;
 #[allow(unused_imports)]
 pub use card::{Card, Item, Separator};
 #[allow(unused_imports)]
@@ -48,7 +51,7 @@ pub use field::{Field, FieldSize, Label, Textarea};
 pub use scroll::ScrollBar;
 #[allow(unused_imports)]
 pub use status::{Avatar, Notice, Progress, Spinner, StatusDot};
-pub use menu::{Align, MenuItem, MenuLabel, MenuSeparator, Popover, beside, menu_has_focus, beside_in, hang, room, sub_hover, sub_move, submenu_area};
+pub use menu::{Align, MenuItem, MenuLabel, MenuSeparator, Popover, beside, menu_has_focus, beside_in, hang, room, sub_hover, sub_move, submenu_area, window_room};
 pub use toolbar::{ButtonGroup, ButtonGroupSeparator, Toggle, ToggleSize, Toolbar};
 
 /// The pointer over a control (docs/design/DESIGN_SYSTEM.md「指针」): a button, a select's trigger, a
@@ -343,10 +346,12 @@ pub const G: Geo = Geo {
 /// Touch (iPhone and iPad): the HIG's 44pt targets and 17pt body text.
 pub const fn touch() -> bool { cfg!(mobile) }
 
-/// `G` for touch: controls, fields, menu rows and tools 44pt tall, text 17pt.
+/// `G` for touch: controls, fields, menu rows and tools 44pt tall, text 17pt, iOS 26 menu corners.
 pub const T: Geo = Geo {
     text: 17., text_xs: 13.,
-    button_h: 44., button_sm_h: 44., field_h: 44., field_sm_h: 40., menu_row_h: 44., tool_h: 44., seg_h: 40.,
+    button_h: 44., button_sm_h: 44., field_h: 44., field_sm_h: 40.,
+    menu_r: R * 2., menu_pad: 8., menu_row_h: 44., menu_row_r: R + 4., menu_row_px: 12.,
+    tool_h: 44., seg_h: 40.,
     ..G
 };
 
@@ -398,6 +403,13 @@ pub mod shadow {
     pub fn frame() -> Vec<BoxShadow> {
         if dark() { return vec![ring(rgbaf(255, 255, 255, 0.12), 0.5), s(rgbaf(0, 0, 0, 0.4), 1., 2., 0.)]; }
         vec![ring(rgbaf(0, 0, 0, 0.10), 0.5), s(rgbaf(0, 0, 0, 0.1), 1., 1., -1.), s(rgbaf(0, 0, 0, 0.05), 1., 2., 0.)]
+    }
+    /// Level 1, a card picked among cards edged at rest (the 评论 column's): the card's 0.5pt ring
+    /// over a tight drop, 2pt down and 6 soft (maintainer 2026-12-10: refined, not a menu's spread),
+    /// so it stands a step above its neighbours without casting past them.
+    pub fn picked() -> Vec<BoxShadow> {
+        if dark() { return vec![ring(rgbaf(255, 255, 255, 0.14), 0.5), s(rgbaf(0, 0, 0, 0.45), 2., 6., -1.), s(rgbaf(0, 0, 0, 0.3), 1., 2., 0.)]; }
+        vec![ring(rgbaf(0, 0, 0, 0.10), 0.5), s(rgbaf(0, 0, 0, 0.08), 2., 6., -1.), s(rgbaf(0, 0, 0, 0.05), 1., 2., 0.)]
     }
     /// Level 2, lifted for a moment (a toast, a card or row being dragged, the inline button under
     /// the pointer): the popover's ring over a drop about half as deep and wide.

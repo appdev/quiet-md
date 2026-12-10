@@ -10,14 +10,6 @@ if [ "$SIGNING_IDENTITY" != - ]; then
   : "${NOTARY_PROFILE:?Set NOTARY_PROFILE to a notarytool keychain profile}"
 fi
 export MACOSX_DEPLOYMENT_TARGET=13.0
-# Google sign-in's desktop client secret is built in (crates/core/src/remote/cloud/signin.rs); a release without it
-# can't sign in (0.2.2). Taken from the maintainer's keychain when not given; CI's ad-hoc packages may go without.
-if [ -z "${QUIET_GOOGLE_DESKTOP_SECRET:-}" ]; then
-  QUIET_GOOGLE_DESKTOP_SECRET=$(security find-generic-password -s quiet-google-desktop-secret -w 2>/dev/null || true)
-fi
-if [ -n "$QUIET_GOOGLE_DESKTOP_SECRET" ]; then export QUIET_GOOGLE_DESKTOP_SECRET
-elif [ "$SIGNING_IDENTITY" != - ]; then echo "QUIET_GOOGLE_DESKTOP_SECRET is not set and not in the keychain (quiet-google-desktop-secret)" >&2; exit 1
-fi
 target=${MACOS_TARGET:-$(rustc -vV | sed -n 's/^host: //p')}
 case "$target" in
   aarch64-apple-darwin) arch=arm64 ;;
@@ -32,23 +24,22 @@ if [ -n "${MACOS_TARGET:-}" ]; then
 else
   cargo build --profile dist --locked
 fi
-# The `quiet` command line tool (crates/cli), shipped inside the app.
-cli="$(dirname "$binary")/quiet"
+# The `qingyu` command line tool (crates/cli), shipped inside the app.
+cli="$(dirname "$binary")/qingyu"
 lipo "$binary" -verify_arch "$arch"
-if [ -n "${QUIET_GOOGLE_DESKTOP_SECRET:-}" ]; then
-  # Every 8-byte piece, not the whole string: x86_64 may build it from 8-byte immediates (0.2.3's Intel build did).
-  for b in "$binary" "$cli"; do s=$QUIET_GOOGLE_DESKTOP_SECRET; while [ -n "$s" ]; do /usr/bin/grep -qaF -- "${s:0:8}" "$b" || { echo "$b was built without the Google sign-in secret (stale build cache?)" >&2; exit 1; }; s=${s:8}; done; done
-fi
 lipo "$cli" -verify_arch "$arch"
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 out=$(mktemp -d "$PWD/dist-release.XXXXXX")
 app="$out/Quiet.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$binary" "$cli" "$app/Contents/MacOS/"
+# Keep the bundled path used by the published Homebrew cask.
+ln -s qingyu "$app/Contents/MacOS/quiet"
 # Kept beside the package, not in it: resolves the addresses a panic logs
 # (`atos -o <dSYM> -l <base> <addresses>`) and crash reports, matched by UUID.
 ditto -c -k --norsrc --noextattr --noqtn --keepParent "$binary.dSYM/" "$out/dSYM-quiet-md-$version-macos-$arch.zip"
 cp LICENSE THIRD_PARTY.md "$app/Contents/Resources/"
+cp -R packaging/apple/*.lproj "$app/Contents/Resources/"
 icons="$out/AppIcon.iconset"
 mkdir -p "$icons"
 for size in 16 32 128 256 512; do
@@ -61,8 +52,11 @@ cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
+<key>CFBundleDevelopmentRegion</key><string>en</string>
+<!-- Finder uses the localized display name when the bundle keeps its packaged name. -->
 <key>CFBundleName</key><string>Quiet</string>
 <key>CFBundleDisplayName</key><string>Quiet</string>
+<key>LSHasLocalizedDisplayName</key><true/>
 <key>CFBundleIdentifier</key><string>com.s1dashu.quietmd</string>
 <key>CFBundleExecutable</key><string>quiet_md</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
@@ -71,7 +65,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
 <key>CFBundleVersion</key><string>$version</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
 <key>NSHighResolutionCapable</key><true/>
-<key>NSDocumentsFolderUsageDescription</key><string>Quiet 将笔记保存在文稿中的 Quiet Notes 文件夹。</string>
+<key>NSDocumentsFolderUsageDescription</key><string>QingYu stores notes in the Quiet Notes folder in Documents.</string>
   <key>CFBundleDocumentTypes</key><array><dict>
     <key>CFBundleTypeName</key><string>Markdown</string>
     <key>CFBundleTypeRole</key><string>Editor</string>
@@ -93,10 +87,10 @@ PLIST
 plutil -lint "$app/Contents/Info.plist"
 # The nested tool first: notarization wants every executable signed.
 if [ "$SIGNING_IDENTITY" = - ]; then
-  codesign --force --sign - "$app/Contents/MacOS/quiet"
+  codesign --force --sign - "$app/Contents/MacOS/qingyu"
   codesign --force --sign - "$app"
 else
-  codesign --force --options runtime --timestamp --sign "$SIGNING_IDENTITY" "$app/Contents/MacOS/quiet"
+  codesign --force --options runtime --timestamp --sign "$SIGNING_IDENTITY" "$app/Contents/MacOS/qingyu"
   codesign --force --options runtime --timestamp --sign "$SIGNING_IDENTITY" "$app"
 fi
 codesign --verify --deep --strict --verbose=2 "$app"

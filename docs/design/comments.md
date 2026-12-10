@@ -107,19 +107,19 @@ pub struct Reply { pub id: String, pub author: String, pub at: u64 /* ms */, pub
 已实现，以 `crates/cli/src/help.rs` 为准，说明见 [CLI.md](CLI.md)「评论」：
 
 ```
-quiet comments [DOC] [--in FOLDER] [--status open|solved|all]
-quiet comment DOC#REF TEXT [--quote PHRASE [--occurrence N]] [--author NAME]
-quiet comment DOC --page TEXT [--author NAME]
-quiet comment reply DOC ID TEXT [--author NAME]
-quiet comment edit DOC ID --reply RID TEXT
-quiet comment solve|reopen DOC ID
-quiet comment delete DOC ID [--reply RID]
+qingyu comments [DOC] [--in FOLDER] [--status open|solved|all]
+qingyu comment DOC#REF TEXT [--quote PHRASE [--occurrence N]] [--author NAME]
+qingyu comment DOC --page TEXT [--author NAME]
+qingyu comment reply DOC ID TEXT [--author NAME]
+qingyu comment edit DOC ID --reply RID TEXT
+qingyu comment solve|reopen DOC ID
+qingyu comment delete DOC ID [--reply RID]
 ```
 
 - 署名：`--author`，否则 `QUIET_AUTHOR`，否则系统账户名。
-- `quiet run` 的 JS：`doc.comments/comment/reply/editReply/solve/reopen/deleteComment`、`lib.comments`；`quiet call` 的操作名 `comments`、`comment_add`、`comment_reply`、`comment_edit`、`comment_solve`、`comment_reopen`、`comment_delete`。`quiet mcp` 的 `quiet` 工具就是命令行，同样能用。
-- `read` 的输出暂不带评论，Agent 读评论用 `quiet comments`。
-- 「批注」流程：用户在 Quiet 里划词评论，Agent 用 `quiet comments` 读到，按评论改正文，以自己的名字回复并解决。skill（`skills/quiet-md/`）里写了这套做法。以后 Codex/Claude 插件的「批注」按钮也可以把用户的批注直接写成评论（作者是用户），再交给 Agent。
+- `qingyu run` 的 JS：`doc.comments/comment/reply/editReply/solve/reopen/deleteComment`、`lib.comments`；`qingyu call` 的操作名 `comments`、`comment_add`、`comment_reply`、`comment_edit`、`comment_solve`、`comment_reopen`、`comment_delete`。`qingyu mcp` 的 `qingyu` 工具就是命令行，同样能用。
+- `read` 的输出暂不带评论，Agent 读评论用 `qingyu comments`。
+- 「批注」流程：用户在 Quiet 里划词评论，Agent 用 `qingyu comments` 读到，按评论改正文，以自己的名字回复并解决。skill（`skills/quiet-md/`）里写了这套做法。以后 Codex/Claude 插件的「批注」按钮也可以把用户的批注直接写成评论（作者是用户），再交给 Agent。
 
 ## 7. 网页、iPad、手机
 

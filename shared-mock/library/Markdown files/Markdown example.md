@@ -4,7 +4,7 @@ tags: [example, markdown]
 
 # A plain Markdown file
 
-This page is an ordinary `.md` file in your documents folder. Any Markdown editor can open it, and Quiet edits it where it is: the front matter above and the spacing of lines you do not change stay exactly as they were.
+This page is an ordinary `.md` file in your documents folder. Any Markdown editor can open it, and QingYu edits it where it is: the front matter above and the spacing of lines you do not change stay exactly as they were.
 
 ## Lists
 

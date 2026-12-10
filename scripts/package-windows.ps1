@@ -30,24 +30,11 @@ try {
     # The dist profile (Cargo.toml), minus `strip`: MSVC keeps symbols out of
     # the exe anyway, and stripping would drop the .pdb kept below.
     $env:CARGO_PROFILE_DIST_STRIP = 'none'
-    # Google sign-in's desktop client secret is built in (crates/core/src/remote/cloud/signin.rs); 0.2.2 shipped without it
-    # and couldn't sign in. Required outside CI; checked in both exes.
-    $google = $env:QUIET_GOOGLE_DESKTOP_SECRET
-    if (!$google -and !$env:CI) { throw 'Set QUIET_GOOGLE_DESKTOP_SECRET (Google sign-in) before packaging a release' }
     & cargo build --profile dist --locked
     if ($LASTEXITCODE -ne 0) { throw 'Windows build failed' }
-    if ($google) {
-        foreach ($exe in 'quiet_md.exe', 'quiet.exe') {
-            # Every 8-byte piece, not the whole string: an x86_64 build may make it from 8-byte immediates.
-            $bytes = [IO.File]::ReadAllBytes((Resolve-Path "target/dist/$exe")); $text = [Text.Encoding]::GetEncoding(28591).GetString($bytes)
-            for ($i = 0; $i -lt $google.Length; $i += 8) {
-                if (!$text.Contains($google.Substring($i, [Math]::Min(8, $google.Length - $i)))) { throw "$exe was built without the Google sign-in secret (stale build cache?)" }
-            }
-        }
-    }
     $version = (Select-String -Path Cargo.toml -Pattern '^version = "([^"]+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
     New-Item -ItemType Directory -Force $stage | Out-Null
-    Copy-Item target/dist/quiet_md.exe, target/dist/quiet.exe $stage -Force
+    Copy-Item target/dist/quiet_md.exe, target/dist/qingyu.exe $stage -Force
     if (!$env:VCToolsRedistDir) { throw 'Run from a Visual Studio developer shell to locate the C++ runtime' }
     $runtime = Get-ChildItem (Join-Path $env:VCToolsRedistDir 'x64/Microsoft.VC*.CRT/vcruntime140.dll') | Select-Object -First 1
     if (!$runtime) { throw 'The redistributable x64 vcruntime140.dll was not found' }
@@ -55,7 +42,7 @@ try {
     $compilerArgs = @("/DAppVersion=$version", "/DAppSource=$stage", "/O$stage")
     if ($signed) {
         $signScript = Join-Path $PSScriptRoot 'sign-windows-file.ps1'
-        foreach ($exe in 'quiet_md.exe', 'quiet.exe') {
+        foreach ($exe in 'quiet_md.exe', 'qingyu.exe') {
             & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $signScript -FilePath "$stage/$exe" -CertificateThumbprint $CertificateThumbprint -TimestampUrl $TimestampUrl -SignTool $SignTool
             if ($LASTEXITCODE -ne 0) { throw "Signing $exe failed" }
         }

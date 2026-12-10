@@ -1,0 +1,148 @@
+Render a passive GPUI element at a fixed scale into a tile on the current Metal window atlas.
+
+diff --git a/crates/gpui/src/platform.rs b/crates/gpui/src/platform.rs
+index b4dae936586fbae4e1ba1767cc01c56e0fe35f74..c1347019288b86aebd77aee9ed0cfec9605183bb 100644
+--- a/crates/gpui/src/platform.rs
++++ b/crates/gpui/src/platform.rs
+@@ -1513,6 +1513,11 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
+     fn render_to_image(&self, _scene: &Scene) -> Result<RgbaImage> {
+         anyhow::bail!("render_to_image not implemented for this platform")
+     }
++
++    /// Renders into an independent target of the given physical size.
++    fn render_to_image_at(&self, _scene: &Scene, _size: Size<DevicePixels>) -> Result<RgbaImage> {
++        anyhow::bail!("sized offscreen rendering is unavailable on this platform")
++    }
+ }
+ 
+ /// A renderer for headless windows that can produce real rendered output.
+diff --git a/crates/gpui/src/window.rs b/crates/gpui/src/window.rs
+index e5d85e05cc5272740f924322782a4ad1bbf14500..b7310f3c9712b93705d215c2cb66055b4fcdf1a9 100644
+--- a/crates/gpui/src/window.rs
++++ b/crates/gpui/src/window.rs
+@@ -3243,6 +3243,97 @@ impl Window {
+         image
+     }
+ 
++    /// Measures a passive element at a fixed logical width and raster scale.
++    pub fn measure_offscreen_element(
++        &mut self,
++        viewport: Size<Pixels>,
++        scale: f32,
++        cx: &mut App,
++        build: impl FnOnce(&mut Self, &mut App) -> AnyElement,
++    ) -> Size<Pixels> {
++        self.with_offscreen_frame(viewport, scale, cx, |window, cx| {
++            build(window, cx).layout_as_root(
++                size(AvailableSpace::Definite(viewport.width), AvailableSpace::MaxContent),
++                window,
++                cx,
++            )
++        })
++    }
++
++    /// Renders a logical region of a passive element using this window's atlas.
++    /// Call between frames. Keep the viewport and scale constant across tiles.
++    pub fn render_element_offscreen(
++        &mut self,
++        viewport: Size<Pixels>,
++        tile: Bounds<Pixels>,
++        scale: f32,
++        cx: &mut App,
++        build: impl FnOnce(&mut Self, &mut App) -> AnyElement,
++    ) -> anyhow::Result<image::RgbaImage> {
++        let physical_size = tile.size.to_device_pixels(scale);
++        anyhow::ensure!(physical_size.width.0 > 0 && physical_size.height.0 > 0, "empty offscreen tile");
++        self.with_offscreen_frame(viewport, scale, cx, |window, cx| {
++            let mut element = build(window, cx);
++            let mask = Some(ContentMask { bounds: Bounds::new(Point::default(), tile.size) });
++            window.with_content_mask(mask, |window| {
++                element.prepaint_as_root(
++                    Point::default() - tile.origin,
++                    size(AvailableSpace::Definite(viewport.width), AvailableSpace::MaxContent),
++                    window,
++                    cx,
++                );
++                window.prepaint_deferred_draws(cx);
++            });
++            window.invalidator.set_phase(DrawPhase::Paint);
++            window.with_content_mask(mask, |window| {
++                element.paint(window, cx);
++                window.paint_deferred_draws(cx);
++            });
++            window.next_frame.scene.finish();
++            window.platform_window.render_to_image_at(&window.next_frame.scene, physical_size)
++        })
++    }
++
++    fn with_offscreen_frame<R>(
++        &mut self,
++        viewport: Size<Pixels>,
++        scale: f32,
++        cx: &mut App,
++        draw: impl FnOnce(&mut Self, &mut App) -> R,
++    ) -> R {
++        assert!(self.invalidator.not_drawing());
++        assert!(scale.is_finite() && scale > 0.);
++        let new_frame = || Frame::new(DispatchTree::new(cx.keymap.clone(), cx.actions.clone()));
++        let rendered = mem::replace(&mut self.rendered_frame, new_frame());
++        let next = mem::replace(&mut self.next_frame, new_frame());
++        let layout = self.layout_engine.replace(TaffyLayoutEngine::new());
++        let text = mem::replace(&mut self.text_system, Rc::new(WindowTextSystem::new(cx.text_system().clone())));
++        let viewport = mem::replace(&mut self.viewport_size, viewport);
++        let scale = mem::replace(&mut self.scale_factor, scale);
++        let hit_test = mem::take(&mut self.mouse_hit_test);
++        let autoscroll = self.requested_autoscroll.take();
++        let a11y = mem::replace(&mut self.a11y, A11y::new(Arc::default(), true, None));
++        let arena = Rc::clone(&cx.element_arena);
++        let scope = ElementArenaScope::enter(&arena);
++        self.invalidator.set_phase(DrawPhase::Prepaint);
++        let output = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| draw(self, cx)));
++        self.invalidator.set_phase(DrawPhase::None);
++        self.rendered_frame = rendered;
++        self.next_frame = next;
++        self.layout_engine = layout;
++        self.text_system = text;
++        self.viewport_size = viewport;
++        self.scale_factor = scale;
++        self.mouse_hit_test = hit_test;
++        self.requested_autoscroll = autoscroll;
++        self.a11y = a11y;
++        scope.exit(&arena).clear(cx);
++        match output {
++            Ok(value) => value,
++            Err(panic) => std::panic::resume_unwind(panic),
++        }
++    }
++
+     /// quiet.md: hollow images (`RenderImage::hollow`) this window could not
+     /// draw since the last call: their owner should decode them again.
+     pub fn take_missing_images(&mut self) -> Vec<crate::ImageId> {
+diff --git a/crates/gpui_apple/src/metal_renderer.rs b/crates/gpui_apple/src/metal_renderer.rs
+index b4087d6c0f669b78e20c0a55b7a1880eda574c36..0d16600bcb89e1afbd4524884b15e4d8509ed351 100644
+--- a/crates/gpui_apple/src/metal_renderer.rs
++++ b/crates/gpui_apple/src/metal_renderer.rs
+@@ -649,7 +649,7 @@ impl MetalRenderer {
+ 
+     /// Renders a scene into a new offscreen texture of `size` and reads it
+     /// back, without presenting anything.
+-    fn render_offscreen(&mut self, scene: &Scene, size: Size<DevicePixels>) -> Result<RgbaImage> {
++    pub fn render_offscreen(&mut self, scene: &Scene, size: Size<DevicePixels>) -> Result<RgbaImage> {
+         if size.width.0 <= 0 || size.height.0 <= 0 {
+             anyhow::bail!("Invalid size for render_offscreen: {:?}", size);
+         }
+diff --git a/crates/gpui_macos/src/window.rs b/crates/gpui_macos/src/window.rs
+index 9a0e5a62378cc22c1ebd03ae3ef69287db85af47..631b66d0b3f2f1e3668faece76ff4c5e71228c52 100644
+--- a/crates/gpui_macos/src/window.rs
++++ b/crates/gpui_macos/src/window.rs
+@@ -2567,6 +2567,10 @@ impl PlatformWindow for MacWindow {
+         this.renderer.render_to_image(scene)
+     }
+ 
++    fn render_to_image_at(&self, scene: &gpui::Scene, size: Size<gpui::DevicePixels>) -> Result<RgbaImage> {
++        autoreleasepool(|_| self.0.lock().renderer.render_offscreen(scene, size))
++    }
++
+     fn a11y_init(&self, callbacks: gpui::A11yCallbacks) {
+         let mut lock = self.0.lock();
+ 

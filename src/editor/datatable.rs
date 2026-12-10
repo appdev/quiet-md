@@ -32,7 +32,7 @@ impl R<'_> {
         let id = b.id;
         let frame = || div().id(("datatable", id.0)).relative().w_full();
         // the drag ghost, and the frame before the view exists
-        let Some(view) = self.ed.datatables.views.get(&id).map(|v| v.0.clone()).filter(|_| !self.ghost) else {
+        let Some(view) = self.ed.datatables.views.get(&id).map(|v| v.0.clone()).filter(|_| !self.ghost || self.picture_export) else {
             return frame().h(px(t.height.min(160.))).border_1().border_color(Theme::line_border()).flex().items_center().justify_center()
                 .text_size(px(13.)).text_color(Theme::text_placeholder())
                 .child(crate::settings::label("数据库")).into_any_element();
@@ -82,6 +82,10 @@ use gpui::prelude::FluentBuilder;
 impl Editor {
     /// A view for every 数据库 block of the page; views of blocks that are gone are dropped.
     pub(super) fn sync_tables(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.sync_table_views(false, window, cx);
+    }
+
+    pub(super) fn sync_table_views(&mut self, picture: bool, window: &mut Window, cx: &mut Context<Self>) {
         // a build without 数据库: no view ever opens its file; the block stays a placeholder
         let mut blocks: Vec<(BlockId, TableRef)> = vec![];
         self.core.doc.for_each_block(|b| if let BlockKind::DataTable(t) = &b.kind { blocks.push((b.id, t.clone())) });
@@ -94,7 +98,8 @@ impl Editor {
         let root = crate::store::Store::active_dir();
         for (id, t) in blocks {
             if self.datatables.views.contains_key(&id) { continue; }
-            let state = BaseState::open(&root.join(&t.src), cx);
+            let path = root.join(&t.src);
+            let state = if picture { BaseState::picture_snapshot(&path, cx) } else { BaseState::open(&path, cx) };
             let standalone = self.table_file;
             let view = cx.new(|cx| TableView::new(state, &t, standalone, standalone, window, cx));
             let sub = cx.subscribe_in(&view, window, move |e, view, ev: &TableEvent, window, cx| match ev {
@@ -109,6 +114,8 @@ impl Editor {
                 }
                 // 笔记 cells: the workspace opens, lists and keeps the notes
                 TableEvent::OpenNote(doc) => cx.emit(EditorEvent::OpenDoc(doc.clone())),
+                // a block shows a file's table, never a folder's
+                TableEvent::OpenPage(_) => {}
                 TableEvent::LibraryChanged => cx.emit(EditorEvent::LibraryChanged),
                 TableEvent::NoteSaved(n) => cx.emit(EditorEvent::NoteSaved(n.clone())),
                 TableEvent::Toast(msg) => e.toast_kind(crate::ui::ToastKind::Info, msg, cx),

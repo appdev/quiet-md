@@ -150,6 +150,9 @@ pub fn link_at(t: &RichText, offset: usize) -> Option<(Range<usize>, String)> {
 
 type LinkRef = (BlockId, Range<usize>);
 
+/// What `link_ui.click` holds for a pressed `#标签` (no URL starts so).
+const TAG_CLICK: &str = "\u{0}tag:";
+
 /// Show / hide delay of the hover card.
 const CARD_DELAY: Duration = Duration::from_millis(1000);
 const CARD_W: f32 = 8. + 184. + 8. + 32. + 32. + 9. + 32. + 8.;
@@ -165,6 +168,8 @@ pub struct LinkUi {
     held: Option<LinkRef>,
     /// The link under the pointer.
     pub(super) target: Option<LinkRef>,
+    /// The `#标签` under the pointer (a pointer cursor, no card).
+    pub(super) tag: Option<LinkRef>,
     /// The link the hover card is showing.
     pub(super) card: Option<LinkRef>,
     /// Pointer over the card / its 更多 button / the 更多 menu.
@@ -404,11 +409,28 @@ impl Editor {
         None
     }
 
+    /// The `#标签` at window point `p` (over its glyphs; not in code, a link or the title):
+    /// where it is, and the tag.
+    pub(super) fn tag_under(&self, p: Point<Pixels>) -> Option<(LinkRef, String)> {
+        let cache = self.cache.borrow();
+        for (id, l) in cache.iter() {
+            if *id == TITLE || !l.bounds.contains(&p) || self.core.block(*id).is_some_and(|b| matches!(b.kind, crate::model::BlockKind::Code { .. })) { continue }
+            let Some(t) = self.core.text_of(*id) else { continue };
+            for (r, tag) in fdl_core::props::tag_spans(&t.text) {
+                if t.spans().any(|(s, m)| s.start < r.end && r.start < s.end && (m.code || m.link.is_some())) { continue }
+                if l.rects_for(r.clone()).iter().any(|b| b.contains(&p)) { return Some(((*id, r), tag.to_string())) }
+            }
+        }
+        None
+    }
+
     /// Pointer moved over the page (no button pressed).
     pub(super) fn link_hover(&mut self, p: Option<Point<Pixels>>, cx: &mut Context<Self>) {
         let target = p.and_then(|p| self.link_under(p)).filter(|(b, _)| *b != TITLE);
-        if target != self.link_ui.target {
+        let tag = if target.is_some() { None } else { p.and_then(|p| self.tag_under(p)).map(|(r, _)| r) };
+        if target != self.link_ui.target || tag != self.link_ui.tag {
             self.link_ui.target = target;
+            self.link_ui.tag = tag;
             cx.notify();
         }
         self.sync_card(cx);
@@ -638,12 +660,17 @@ impl Editor {
         self.link_ui.click = self.core.text_of(p.block).and_then(|t| link_at(t, p.offset)).map(|(_, l)| l);
     }
 
+    /// A plain press on a `#标签`: the release searches for it, as a tag chip in 属性 does.
+    pub(super) fn tag_press(&mut self, tag: String) { self.link_ui.click = Some(format!("{TAG_CLICK}{tag}")); }
+
     pub(super) fn link_release(&mut self, cx: &mut Context<Self>) {
         if let Some(url) = self.link_ui.click.take()
             && self.core.sel.is_collapsed()
         {
+            if let Some(tag) = url.strip_prefix(TAG_CLICK) {
+                cx.emit(super::view::EditorEvent::Search(format!("tag:{tag}")));
+            } else if url.starts_with('#') {
             // `#heading`: a heading of this page, reached like the outline does.
-            if url.starts_with('#') {
                 match crate::markdown::find_heading(&self.core.doc, &url) {
                     Some(id) => self.go_to_heading(id, cx),
                     None => self.toast(crate::settings::tr("找不到这个标题", "Heading not found"), cx),
@@ -656,7 +683,7 @@ impl Editor {
 
     /// Window rects of the link under the pointer (pointer cursor).
     pub(super) fn pointer_rects(&self) -> Vec<Bounds<Pixels>> {
-        let Some((b, r)) = &self.link_ui.target else { return vec![] };
+        let Some((b, r)) = self.link_ui.target.as_ref().or(self.link_ui.tag.as_ref()) else { return vec![] };
         self.cache.borrow().get(b).map(|l| l.rects_for(r.clone())).unwrap_or_default()
     }
 

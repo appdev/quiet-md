@@ -167,7 +167,17 @@ pub fn text_color(name: &str) -> Option<Hsla> {
 }
 
 pub fn bg_color(name: &str) -> Option<Hsla> {
-    crate::palette::bg_color(name).map(|c| crate::theme::mark(crate::theme::rgbaf(c.r, c.g, c.b, c.a)))
+    let c = crate::palette::bg_color(name)?;
+    if crate::theme::dark() {
+        // Feishu's own dark tokens, row for row (`theme::DARK_MARKS`): 浅灰 is its fainter neutral
+        let (hue, strong) = match name {
+            "light-gray" => ("gray-faint", false),
+            "medium-gray" => ("gray", false),
+            n => n.strip_prefix("light-").map(|h| (h, false)).unwrap_or((n.strip_prefix("medium-").unwrap_or(n), true)),
+        };
+        return crate::theme::dark_mark(hue, strong);
+    }
+    Some(crate::theme::rgbaf(c.r, c.g, c.b, c.a))
 }
 
 pub fn block_bg(name: &str) -> Option<Hsla> {
@@ -199,28 +209,6 @@ pub const SIDEBAR_MAX: f32 = 800.0;
 pub const SIDEBAR_MIN_CONTENT: f32 = 540.0;
 /// Left inset of the header controls that sit beside the macOS traffic lights.
 pub const TRAFFIC_LIGHTS_W: f32 = 92.0;
-
-/// (font size, line height, margin top, margin bottom) per block.
-pub struct BlockMetrics {
-    pub size: f32,
-    pub line_height: f32,
-    pub mt: f32,
-    pub mb: f32,
-}
-
-pub fn heading_metrics(level: u8) -> BlockMetrics {
-    let (size, lh, mt, mb) = match level {
-        1 => (26.0, 36.4, 26.0, 10.0),
-        2 => (22.0, 30.8, 22.0, 8.0),
-        3 => (20.0, 28.0, 20.0, 8.0),
-        4 => (18.0, 25.2, 18.0, 8.0),
-        5 => (16.0, 26.0, 18.0, 8.0),
-        _ => (16.0, 26.0, 16.0, 8.0),
-    };
-    BlockMetrics { size, line_height: lh, mt, mb }
-}
-
-pub const TITLE: BlockMetrics = BlockMetrics { size: 34.0, line_height: 55.25, mt: 0.0, mb: 0.0 };
 
 pub use crate::theme::{craft, ca, mix, ta};
 

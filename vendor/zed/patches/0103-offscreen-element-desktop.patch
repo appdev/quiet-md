@@ -1,0 +1,504 @@
+Reuse the DirectX and wgpu window atlases in sized offscreen targets.
+
+diff --git a/crates/gpui_linux/Cargo.toml b/crates/gpui_linux/Cargo.toml
+index 07f922e788acd62b188daa75a2bdbdb7b13e9714..42f7dba478f706bb69fce1450fd848887e3af8ed 100644
+--- a/crates/gpui_linux/Cargo.toml
++++ b/crates/gpui_linux/Cargo.toml
+@@ -65,6 +65,7 @@ gpui.workspace = true
+ gpui_util.workspace = true
+ gpui_wgpu = { workspace = true, optional = true, features = ["font-kit"] }
+ http_client.workspace = true
++image.workspace = true
+ libc.workspace = true
+ log.workspace = true
+ parking_lot.workspace = true
+diff --git a/crates/gpui_linux/src/linux/wayland/window.rs b/crates/gpui_linux/src/linux/wayland/window.rs
+index 1f7d22d9a89fd1b8d13e85a485e7422ea36f10e2..a6463d5e7758ecb23c75bd532820ce9cb7d24047 100644
+--- a/crates/gpui_linux/src/linux/wayland/window.rs
++++ b/crates/gpui_linux/src/linux/wayland/window.rs
+@@ -2047,6 +2047,16 @@ impl PlatformWindow for WaylandWindow {
+         self.0.callbacks.borrow_mut().button_layout_changed = Some(callback);
+     }
+ 
++    fn render_to_image(&self, scene: &Scene) -> anyhow::Result<image::RgbaImage> {
++        self.render_to_image_at(scene, self.content_size().to_device_pixels(self.scale_factor()))
++    }
++
++    fn render_to_image_at(&self, scene: &Scene, size: Size<DevicePixels>) -> anyhow::Result<image::RgbaImage> {
++        self.borrow_mut().renderer.as_mut()
++            .ok_or_else(|| anyhow::anyhow!("Wayland renderer unavailable"))?
++            .render_to_image_at(scene, size)
++    }
++
+     fn draw(&self, scene: &Scene) {
+         let mut state = self.borrow_mut();
+         let state = &mut *state;
+diff --git a/crates/gpui_linux/src/linux/x11/window.rs b/crates/gpui_linux/src/linux/x11/window.rs
+index 33fac16170581abc5d8e213c015705b6f99b9187..bfa0477a101202ada6565c94c2707c2241ca7426 100644
+--- a/crates/gpui_linux/src/linux/x11/window.rs
++++ b/crates/gpui_linux/src/linux/x11/window.rs
+@@ -1780,6 +1780,15 @@ impl PlatformWindow for X11Window {
+         self.0.callbacks.borrow_mut().button_layout_changed = Some(callback);
+     }
+ 
++    fn render_to_image(&self, scene: &Scene) -> anyhow::Result<image::RgbaImage> {
++        self.render_to_image_at(scene, self.content_size().to_device_pixels(self.scale_factor()))
++    }
++
++    fn render_to_image_at(&self, scene: &Scene, size: Size<DevicePixels>) -> anyhow::Result<image::RgbaImage> {
++        self.0.state.borrow_mut().renderer.as_mut().context("X11 renderer unavailable")?
++            .render_to_image_at(scene, size)
++    }
++
+     fn draw(&self, scene: &Scene) {
+         let mut inner = self.0.state.borrow_mut();
+         let inner = &mut *inner;
+diff --git a/crates/gpui_wgpu/Cargo.toml b/crates/gpui_wgpu/Cargo.toml
+index b355d17d05e1b471808cec004f20e6848a0d1f0b..63d0962ed3b9f400008417f045fdee1fb343ea47 100644
+--- a/crates/gpui_wgpu/Cargo.toml
++++ b/crates/gpui_wgpu/Cargo.toml
+@@ -14,9 +14,9 @@ doctest = false
+ 
+ [features]
+ default = []
+-bench-support = ["gpui/bench-support", "dep:image"]
++bench-support = ["gpui/bench-support"]
+ font-kit = ["dep:font-kit"]
+-test-support = ["gpui/test-support", "dep:image"]
++test-support = ["gpui/test-support"]
+ 
+ [dependencies]
+ gpui.workspace = true
+@@ -27,7 +27,7 @@ cosmic-text = "0.19.0"
+ unicode-script = "0.5"
+ etagere.workspace = true
+ itertools.workspace = true
+-image = { workspace = true, optional = true }
++image.workspace = true
+ log.workspace = true
+ parking_lot.workspace = true
+ profiling.workspace = true
+diff --git a/crates/gpui_wgpu/src/wgpu_renderer.rs b/crates/gpui_wgpu/src/wgpu_renderer.rs
+index b5a06d7590be6d3f176c50bd26a75c27a1ca44c6..c2fb3890fd43d8582ffd199059b35126c623f651 100644
+--- a/crates/gpui_wgpu/src/wgpu_renderer.rs
++++ b/crates/gpui_wgpu/src/wgpu_renderer.rs
+@@ -2384,86 +2384,38 @@ impl WgpuRenderer {
+     }
+ }
+ 
+-#[cfg(all(
+-    not(target_family = "wasm"),
+-    any(test, feature = "bench-support", feature = "test-support")
+-))]
+-struct HeadlessRenderTarget {
+-    texture: wgpu::Texture,
+-    view: wgpu::TextureView,
+-}
+-
+-#[cfg(all(
+-    not(target_family = "wasm"),
+-    any(test, feature = "bench-support", feature = "test-support")
+-))]
+-impl HeadlessRenderTarget {
+-    fn size(&self) -> Size<DevicePixels> {
+-        Size {
+-            width: DevicePixels(self.texture.width() as i32),
+-            height: DevicePixels(self.texture.height() as i32),
++#[cfg(not(target_family = "wasm"))]
++impl WgpuRenderer {
++    /// Reads a scene back using the current window's device and atlas.
++    pub fn render_to_image_at(&mut self, scene: &Scene, size: Size<DevicePixels>) -> anyhow::Result<image::RgbaImage> {
++        anyhow::ensure!(!self.device_lost(), "GPU device lost");
++        let mut generation = self.device_errors.current_generation();
++        let core = self.core_mut().context("window renderer unavailable")?;
++        let target = core.readback_target(size)?;
++        core.render_frame(scene, &target.view, size, wgpu::Color::BLACK)?;
++        let image = core.read_image(&target.texture)?;
++        anyhow::ensure!(!self.device_lost(), "GPU device lost during readback");
++        if let Some(error) = self.device_errors.observe_error(&mut generation) {
++            anyhow::bail!("GPU error during readback: {error}");
+         }
++        Ok(image)
+     }
+ }
+ 
+-#[cfg(all(
+-    not(target_family = "wasm"),
+-    any(test, feature = "bench-support", feature = "test-support")
+-))]
+-pub struct WgpuHeadlessRenderer {
+-    context: WgpuContext,
+-    core: WgpuRendererCore,
+-    render_target: Option<HeadlessRenderTarget>,
+-    observed_error_generation: u64,
+-}
+-
+-#[cfg(all(
+-    not(target_family = "wasm"),
+-    any(test, feature = "bench-support", feature = "test-support")
+-))]
+-impl WgpuHeadlessRenderer {
+-    pub fn new() -> anyhow::Result<Self> {
+-        let (context, target_format) = WgpuContext::new_headless()?;
+-        // The device may be shared with earlier renderers; observe only errors raised from
+-        // here on, including any while this renderer builds its pipelines.
+-        let observed_error_generation = context.errors().current_generation();
+-        let atlas = Arc::new(WgpuAtlas::from_context(&context));
+-        let core = WgpuRendererCore::new(
+-            &context,
+-            atlas,
+-            target_format,
+-            wgpu::CompositeAlphaMode::Opaque,
+-        );
+-
+-        Ok(Self {
+-            context,
+-            core,
+-            render_target: None,
+-            observed_error_generation,
+-        })
+-    }
+-
+-    fn ensure_render_target(&mut self, size: Size<DevicePixels>) -> anyhow::Result<()> {
++#[cfg(not(target_family = "wasm"))]
++impl WgpuRendererCore {
++    fn readback_target(&self, size: Size<DevicePixels>) -> anyhow::Result<HeadlessRenderTarget> {
+         anyhow::ensure!(
+             size.width.0 > 0 && size.height.0 > 0,
+             "invalid headless render target size: {size:?}"
+         );
+         anyhow::ensure!(
+-            size.width.0 as u32 <= self.core.max_texture_size
+-                && size.height.0 as u32 <= self.core.max_texture_size,
++            size.width.0 as u32 <= self.max_texture_size
++                && size.height.0 as u32 <= self.max_texture_size,
+             "headless render target size {size:?} exceeds maximum texture dimension {}",
+-            self.core.max_texture_size
++            self.max_texture_size
+         );
+-        if self
+-            .render_target
+-            .as_ref()
+-            .is_some_and(|target| target.size() == size)
+-        {
+-            return Ok(());
+-        }
+-
+         let texture = self
+-            .core
+             .resources
+             .device
+             .create_texture(&wgpu::TextureDescriptor {
+@@ -2476,53 +2428,17 @@ impl WgpuHeadlessRenderer {
+                 mip_level_count: 1,
+                 sample_count: 1,
+                 dimension: wgpu::TextureDimension::D2,
+-                format: self.core.target_format,
++                format: self.target_format,
+                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+                 view_formats: &[],
+             });
+         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+-        self.render_target = Some(HeadlessRenderTarget { texture, view });
+-        Ok(())
++        Ok(HeadlessRenderTarget { texture, view })
+     }
+ 
+-    fn check_gpu_errors(&mut self) -> anyhow::Result<()> {
+-        anyhow::ensure!(
+-            !self.context.device_lost(),
+-            "GPU device was lost during headless rendering"
+-        );
+-        if let Some(error) = self
+-            .context
+-            .errors()
+-            .observe_error(&mut self.observed_error_generation)
+-        {
+-            anyhow::bail!("GPU error during headless rendering: {error}");
+-        }
+-        Ok(())
+-    }
+-
+-    fn render(&mut self, scene: &Scene, size: Size<DevicePixels>) -> anyhow::Result<()> {
+-        self.check_gpu_errors()?;
+-        self.ensure_render_target(size)?;
+-        let view = self
+-            .render_target
+-            .as_ref()
+-            .ok_or_else(|| anyhow::anyhow!("Headless render target was not created"))?
+-            .view
+-            .clone();
+-        self.core
+-            .render_frame(scene, &view, size, wgpu::Color::BLACK)?;
+-        Ok(())
+-    }
+-
+-    /// Copies the current render target back to the CPU. Dimensions come from the
+-    /// target texture itself, so the copy can never disagree with what was rendered.
+-    fn read_image(&mut self) -> anyhow::Result<image::RgbaImage> {
+-        let target = self
+-            .render_target
+-            .as_ref()
+-            .ok_or_else(|| anyhow::anyhow!("Headless render target was not created"))?;
+-        let width = target.texture.width();
+-        let height = target.texture.height();
++    fn read_image(&self, target: &wgpu::Texture) -> anyhow::Result<image::RgbaImage> {
++        let width = target.width();
++        let height = target.height();
+         let bytes_per_row = width
+             .checked_mul(4)
+             .ok_or_else(|| anyhow::anyhow!("Headless render target row size overflowed"))?;
+@@ -2533,12 +2449,11 @@ impl WgpuHeadlessRenderer {
+             .checked_mul(u64::from(height))
+             .ok_or_else(|| anyhow::anyhow!("Headless readback buffer size overflowed"))?;
+         anyhow::ensure!(
+-            buffer_size <= self.core.resources.device.limits().max_buffer_size,
++            buffer_size <= self.resources.device.limits().max_buffer_size,
+             "Headless readback buffer size {buffer_size} exceeds maximum buffer size {}",
+-            self.core.resources.device.limits().max_buffer_size
++            self.resources.device.limits().max_buffer_size
+         );
+         let readback_buffer = self
+-            .core
+             .resources
+             .device
+             .create_buffer(&wgpu::BufferDescriptor {
+@@ -2547,16 +2462,12 @@ impl WgpuHeadlessRenderer {
+                 usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                 mapped_at_creation: false,
+             });
+-        let mut encoder =
+-            self.core
+-                .resources
+-                .device
+-                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+-                    label: Some("headless_readback_encoder"),
+-                });
++        let mut encoder = self.resources.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
++            label: Some("headless_readback_encoder"),
++        });
+         encoder.copy_texture_to_buffer(
+             wgpu::TexelCopyTextureInfo {
+-                texture: &target.texture,
++                texture: target,
+                 mip_level: 0,
+                 origin: wgpu::Origin3d::ZERO,
+                 aspect: wgpu::TextureAspect::All,
+@@ -2576,7 +2487,6 @@ impl WgpuHeadlessRenderer {
+             },
+         );
+         let submission = self
+-            .core
+             .resources
+             .queue
+             .submit(std::iter::once(encoder.finish()));
+@@ -2588,8 +2498,7 @@ impl WgpuHeadlessRenderer {
+                     log::error!("Headless readback receiver was dropped before mapping completed");
+                 }
+             });
+-        self.core
+-            .resources
++        self.resources
+             .device
+             .poll(wgpu::PollType::Wait {
+                 submission_index: Some(submission),
+@@ -2600,7 +2509,6 @@ impl WgpuHeadlessRenderer {
+             .recv_timeout(std::time::Duration::from_secs(30))
+             .map_err(|error| anyhow::anyhow!("Failed to receive headless mapping result: {error}"))?
+             .map_err(|error| anyhow::anyhow!("Failed to map headless readback buffer: {error}"))?;
+-        self.check_gpu_errors()?;
+ 
+         let mapped_data = readback_buffer.slice(..).get_mapped_range()?;
+         let pixel_capacity = usize::try_from(u64::from(bytes_per_row) * u64::from(height))
+@@ -2615,7 +2523,7 @@ impl WgpuHeadlessRenderer {
+         drop(mapped_data);
+         readback_buffer.unmap();
+ 
+-        if self.core.target_format == wgpu::TextureFormat::Bgra8Unorm {
++        if matches!(self.target_format, wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb) {
+             for pixel in pixels.chunks_exact_mut(4) {
+                 pixel.swap(0, 2);
+             }
+@@ -2626,6 +2534,106 @@ impl WgpuHeadlessRenderer {
+     }
+ }
+ 
++#[cfg(not(target_family = "wasm"))]
++struct HeadlessRenderTarget {
++    texture: wgpu::Texture,
++    view: wgpu::TextureView,
++}
++
++#[cfg(all(
++    not(target_family = "wasm"),
++    any(test, feature = "bench-support", feature = "test-support")
++))]
++impl HeadlessRenderTarget {
++    fn size(&self) -> Size<DevicePixels> {
++        Size {
++            width: DevicePixels(self.texture.width() as i32),
++            height: DevicePixels(self.texture.height() as i32),
++        }
++    }
++}
++
++#[cfg(all(
++    not(target_family = "wasm"),
++    any(test, feature = "bench-support", feature = "test-support")
++))]
++pub struct WgpuHeadlessRenderer {
++    context: WgpuContext,
++    core: WgpuRendererCore,
++    render_target: Option<HeadlessRenderTarget>,
++    observed_error_generation: u64,
++}
++
++#[cfg(all(
++    not(target_family = "wasm"),
++    any(test, feature = "bench-support", feature = "test-support")
++))]
++impl WgpuHeadlessRenderer {
++    pub fn new() -> anyhow::Result<Self> {
++        let (context, target_format) = WgpuContext::new_headless()?;
++        // The device may be shared with earlier renderers; observe only errors raised from
++        // here on, including any while this renderer builds its pipelines.
++        let observed_error_generation = context.errors().current_generation();
++        let atlas = Arc::new(WgpuAtlas::from_context(&context));
++        let core = WgpuRendererCore::new(
++            &context,
++            atlas,
++            target_format,
++            wgpu::CompositeAlphaMode::Opaque,
++        );
++
++        Ok(Self {
++            context,
++            core,
++            render_target: None,
++            observed_error_generation,
++        })
++    }
++
++    fn ensure_render_target(&mut self, size: Size<DevicePixels>) -> anyhow::Result<()> {
++        if self.render_target.as_ref().is_none_or(|target| target.size() != size) {
++            self.render_target = Some(self.core.readback_target(size)?);
++        }
++        Ok(())
++    }
++
++    fn check_gpu_errors(&mut self) -> anyhow::Result<()> {
++        anyhow::ensure!(
++            !self.context.device_lost(),
++            "GPU device was lost during headless rendering"
++        );
++        if let Some(error) = self
++            .context
++            .errors()
++            .observe_error(&mut self.observed_error_generation)
++        {
++            anyhow::bail!("GPU error during headless rendering: {error}");
++        }
++        Ok(())
++    }
++
++    fn render(&mut self, scene: &Scene, size: Size<DevicePixels>) -> anyhow::Result<()> {
++        self.check_gpu_errors()?;
++        self.ensure_render_target(size)?;
++        let view = self
++            .render_target
++            .as_ref()
++            .ok_or_else(|| anyhow::anyhow!("Headless render target was not created"))?
++            .view
++            .clone();
++        self.core
++            .render_frame(scene, &view, size, wgpu::Color::BLACK)?;
++        Ok(())
++    }
++
++    fn read_image(&mut self) -> anyhow::Result<image::RgbaImage> {
++        let target = self.render_target.as_ref().context("Headless render target was not created")?;
++        let image = self.core.read_image(&target.texture)?;
++        self.check_gpu_errors()?;
++        Ok(image)
++    }
++}
++
+ #[cfg(all(
+     not(target_family = "wasm"),
+     any(test, feature = "bench-support", feature = "test-support")
+diff --git a/crates/gpui_windows/src/directx_renderer.rs b/crates/gpui_windows/src/directx_renderer.rs
+index f436a137846855ca404ed865aacc4e73e3e3ea22..6992424c96822fad4d7be15ab05695e6d0e222b1 100644
+--- a/crates/gpui_windows/src/directx_renderer.rs
++++ b/crates/gpui_windows/src/directx_renderer.rs
+@@ -552,6 +552,56 @@ impl DirectXRenderer {
+             .context("Failed to build RgbaImage from staging readback")
+     }
+ 
++    pub(crate) fn render_to_image_at(
++        &mut self,
++        scene: &Scene,
++        size: Size<DevicePixels>,
++    ) -> Result<image::RgbaImage> {
++        anyhow::ensure!(!self.skip_draws && self.pending_recovery.is_none(), "DirectX device recovering");
++        anyhow::ensure!(size.width.0 > 0 && size.height.0 > 0, "empty offscreen target");
++        let (width, height) = (size.width.0 as u32, size.height.0 as u32);
++        let devices = self.devices.as_ref().context("devices missing")?;
++        let device = &devices.device;
++        let swap_chain = self.resources.as_ref().context("resources missing")?.swap_chain.clone();
++        let mut color = None;
++        let desc = D3D11_TEXTURE2D_DESC {
++            Width: width,
++            Height: height,
++            MipLevels: 1,
++            ArraySize: 1,
++            Format: RENDER_TARGET_FORMAT,
++            SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
++            Usage: D3D11_USAGE_DEFAULT,
++            BindFlags: D3D11_BIND_RENDER_TARGET.0 as u32,
++            ..Default::default()
++        };
++        unsafe { device.CreateTexture2D(&desc, None, Some(&mut color))? };
++        let color = color.context("creating offscreen color texture")?;
++        let mut color_view = None;
++        unsafe { device.CreateRenderTargetView(&color, None, Some(&mut color_view))? };
++        let (depth_stencil_texture, depth_stencil_view) = create_depth_stencil_texture_and_view(device, width, height)?;
++        let resources = self.resources.replace(DirectXResources {
++            swap_chain,
++            render_target: Some(color),
++            render_target_view: color_view,
++            depth_stencil_texture,
++            depth_stencil_view,
++            viewport: D3D11_VIEWPORT { Width: width as f32, Height: height as f32, MaxDepth: 1.0, ..Default::default() },
++        });
++        let image = self.render_to_image(scene, WindowBackgroundAppearance::Opaque);
++        self.resources = resources;
++        if let (Some(devices), Some(resources)) = (&self.devices, &self.resources) {
++            unsafe {
++                devices.device_context.OMSetRenderTargets(
++                    Some(slice::from_ref(&resources.render_target_view)),
++                    resources.depth_stencil_view.as_ref(),
++                );
++                devices.device_context.RSSetViewports(Some(slice::from_ref(&resources.viewport)));
++            }
++        }
++        image
++    }
++
+     fn set_viewport_depth_range(&self, minimum_depth: f32, maximum_depth: f32) -> Result<()> {
+         let devices = self.devices.as_ref().context("devices missing")?;
+         let resources = self.resources.as_ref().context("resources missing")?;
+diff --git a/crates/gpui_windows/src/window.rs b/crates/gpui_windows/src/window.rs
+index 765897194bd0323421b600abee08e8bcba105ccd..7a562b378dc7229caadad64b7b52732860d7956e 100644
+--- a/crates/gpui_windows/src/window.rs
++++ b/crates/gpui_windows/src/window.rs
+@@ -1063,6 +1063,10 @@ impl PlatformWindow for WindowsWindow {
+             .render_to_image(scene, self.state.background_appearance.get())
+     }
+ 
++    fn render_to_image_at(&self, scene: &Scene, size: Size<DevicePixels>) -> anyhow::Result<image::RgbaImage> {
++        self.state.renderer.borrow_mut().render_to_image_at(scene, size)
++    }
++
+     fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas> {
+         self.state.renderer.borrow().sprite_atlas()
+     }

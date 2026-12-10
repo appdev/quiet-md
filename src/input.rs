@@ -85,6 +85,7 @@ static NEXT_ID: AtomicU64 = AtomicU64::new(u64::MAX - 1_000_000);
 pub struct TextField {
     focus: FocusHandle,
     pub text: String,
+    masked: bool,
     sel: Range<usize>,
     reversed: bool,
     marked: Option<Range<usize>>,
@@ -179,6 +180,7 @@ impl TextField {
         TextField {
             focus: cx.focus_handle().tab_stop(true),
             text: String::new(),
+            masked: false,
             sel: 0..0,
             reversed: false,
             marked: None,
@@ -209,6 +211,19 @@ impl TextField {
             scroll: Rc::new(Cell::new(px(0.))),
             history: History::default(),
         }
+    }
+
+    pub(crate) fn password(placeholder: impl Into<SharedString>, cx: &mut Context<Self>) -> Self {
+        Self { masked: true, ..Self::new(placeholder, cx) }
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    pub(crate) fn password_visible(&self) -> bool { !self.masked }
+
+    #[cfg(not(target_family = "wasm"))]
+    pub(crate) fn toggle_password_visibility(&mut self, cx: &mut Context<Self>) {
+        self.masked = !self.masked;
+        cx.notify();
     }
 
     pub fn set_placeholder(&mut self, s: impl Into<SharedString>, cx: &mut Context<Self>) {
@@ -440,14 +455,14 @@ impl TextField {
     }
 
     fn copy(&mut self, _: &Copy, _: &mut Window, cx: &mut Context<Self>) {
-        if !self.sel.is_empty() {
+        if !self.masked && !self.sel.is_empty() {
             cx.write_to_clipboard(ClipboardItem::new_string(self.text[self.sel.clone()].to_string()));
         }
     }
 
     fn cut(&mut self, _: &Cut, _: &mut Window, cx: &mut Context<Self>) {
         if !self.sel.is_empty() {
-            cx.write_to_clipboard(ClipboardItem::new_string(self.text[self.sel.clone()].to_string()));
+            if !self.masked { cx.write_to_clipboard(ClipboardItem::new_string(self.text[self.sel.clone()].to_string())); }
             self.replace(self.sel.clone(), "", cx);
         }
     }
@@ -544,11 +559,23 @@ impl TextField {
     }
 
     fn index_for(&self, p: Point<Pixels>) -> usize {
-        self.cache.borrow().get(&self.id).map(|l| l.index_for(p)).unwrap_or(0).min(self.text.len())
+        let index = self.cache.borrow().get(&self.id).map(|l| l.index_for(p)).unwrap_or(0);
+        if self.masked { unmasked_offset(&self.text, index) } else { index.min(self.text.len()) }
+    }
+
+    fn display_offset(&self, index: usize) -> usize {
+        if self.masked { masked_offset(&self.text, index) } else { index }
+    }
+
+    fn display_range(&self, range: Range<usize>) -> Range<usize> {
+        self.display_offset(range.start)..self.display_offset(range.end)
     }
 
     fn on_down(&mut self, ev: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.focus, cx);
+        // A tap in a field brings a phone's keyboard back: Android shows it only when asked, and a
+        // field focused all along (the keyboard put away, or the code field after 发送) never asked (#620).
+        window.request_virtual_keyboard();
         let i = self.index_for(ev.position);
         // double click: the word under the pointer (as in any text field); triple: everything
         if ev.click_count >= 3 { self.select_all_text(cx); return; }
@@ -577,6 +604,16 @@ impl TextField {
     fn range16(&self, r: &Range<usize>) -> Range<usize> { self.to16(r.start)..self.to16(r.end) }
     fn range8(&self, r: &Range<usize>) -> Range<usize> { range8(&self.text, r) }
     fn marked8(&self) -> Option<Range<usize>> { live_marked(&self.text, self.marked.clone()) }
+}
+
+const PASSWORD_MASK: &str = "•";
+
+fn masked_offset(text: &str, offset: usize) -> usize {
+    text[..text.floor_char_boundary(offset)].chars().count() * PASSWORD_MASK.len()
+}
+
+fn unmasked_offset(text: &str, offset: usize) -> usize {
+    text.char_indices().nth(offset / PASSWORD_MASK.len()).map_or(text.len(), |(index, _)| index)
 }
 
 // What an input method's calls do to a field's text, apart from the field so tests drive them without a
@@ -626,6 +663,11 @@ fn compose(text: &mut String, sel: &Range<usize>, marked: Option<Range<usize>>, 
 }
 
 impl EntityInputHandler for TextField {
+    // a digits-only field (a sign-in code) asks a phone for its number keyboard
+    fn text_input_configuration(&mut self, _: &mut Window, _: &mut Context<Self>) -> TextInputConfiguration {
+        TextInputConfiguration { numeric: self.digits, ..Default::default() }
+    }
+
     fn text_for_range(
         &mut self,
         range: Range<usize>,
@@ -635,7 +677,7 @@ impl EntityInputHandler for TextField {
     ) -> Option<String> {
         let r = self.range8(&range);
         actual.replace(self.range16(&r));
-        Some(self.text[r].to_string())
+        Some(if self.masked { PASSWORD_MASK.repeat(self.text[r].encode_utf16().count()) } else { self.text[r].to_string() })
     }
 
     fn text_length_utf16(&mut self, _: &mut Window, _: &mut Context<Self>) -> Option<usize> { Some(self.text.encode_utf16().count()) }
@@ -688,7 +730,7 @@ impl EntityInputHandler for TextField {
         _: &mut Window,
         _: &mut Context<Self>,
     ) -> Option<Bounds<Pixels>> {
-        let r = self.range8(&range);
+        let r = self.display_range(self.range8(&range));
         let cache = self.cache.borrow();
         let l = cache.get(&self.id)?;
         let a = l.position_for(r.start);
@@ -718,18 +760,18 @@ impl Render for TextField {
         spec.shift = self.shift;
         let el = RichTextElement {
             id: self.id,
-            text: RichText::plain(self.text.clone()),
+            text: RichText::plain(if self.masked { PASSWORD_MASK.repeat(self.text.chars().count()) } else { self.text.clone() }),
             spec,
             align: self.align,
             placeholder: Some(crate::settings::label(self.placeholder.clone()).into()),
             placeholder_color: Some(self.placeholder_color),
             placeholder_dx: 0.,
-            selection: (focused && !self.sel.is_empty()).then(|| self.sel.clone()),
-            caret: Some(self.cursor()),
+            selection: (focused && !self.sel.is_empty()).then(|| self.display_range(self.sel.clone())),
+            caret: Some(self.display_offset(self.cursor())),
             caret_row_end: false,
             fit_content: false,
             inert: false,
-            marked: self.marked8(),
+            marked: self.marked8().map(|r| self.display_range(r)),
             cache: self.cache.clone(),
             show_caret: focused && !self.hide_caret && self.sel.is_empty(),
             block_caret: false,
@@ -815,6 +857,16 @@ impl Render for TextField {
 mod tests {
     // (`test` here is GPUI's, through the glob)
     use super::*;
+
+    #[core::prelude::v1::test]
+    fn password_mask_offsets_round_trip_unicode() {
+        let text = "A密🙂z";
+        for (column, offset) in [0, 1, 4, 8, 9].into_iter().enumerate() {
+            let display = column * PASSWORD_MASK.len();
+            assert_eq!(masked_offset(text, offset), display);
+            assert_eq!(unmasked_offset(text, display), offset);
+        }
+    }
 
     fn at(text: &str) -> Snapshot { Snapshot { text: text.into(), sel: text.len()..text.len(), reversed: false } }
 

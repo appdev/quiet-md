@@ -122,6 +122,8 @@ pub struct WgpuSurfaceConfig {
 struct WgpuPipelines {
     quads: wgpu::RenderPipeline,
     opaque_quads: wgpu::RenderPipeline,
+    backdrop: wgpu::RenderPipeline,
+    present_backdrop: wgpu::RenderPipeline,
     shadows: wgpu::RenderPipeline,
     path_tiles: wgpu::RenderPipeline,
     underlines: wgpu::RenderPipeline,
@@ -222,13 +224,17 @@ struct WgpuRendererCore {
     transient_attachments: bool,
     adapter_info: wgpu::AdapterInfo,
     depth_texture: Option<DepthTexture>,
-    /// Read by the headless renderer to create its render target.
-    #[cfg(all(
-        not(target_family = "wasm"),
-        any(test, feature = "bench-support", feature = "test-support")
-    ))]
     target_format: wgpu::TextureFormat,
+    backdrop: Option<BackdropTextures>,
     max_texture_size: u32,
+}
+
+struct BackdropTextures {
+    color: wgpu::Texture,
+    color_view: wgpu::TextureView,
+    color_binding: wgpu::BindGroup,
+    snapshot: wgpu::Texture,
+    snapshot_binding: wgpu::BindGroup,
 }
 
 /// GPU resources of a windowed renderer. A surface is only ever configured against the
@@ -792,7 +798,7 @@ impl WgpuRendererCore {
                                texture_layout: Option<&wgpu::BindGroupLayout>,
                                topology: wgpu::PrimitiveTopology,
                                color_targets: &[Option<wgpu::ColorTargetState>],
-                               depth_write_enabled: bool,
+                               depth_write_enabled: Option<bool>,
                                module: &wgpu::ShaderModule| {
             let mut bind_group_layouts = vec![Some(globals_layout), Some(data_layout)];
             bind_group_layouts.extend(texture_layout.map(Some));
@@ -826,7 +832,7 @@ impl WgpuRendererCore {
                     unclipped_depth: false,
                     conservative: false,
                 },
-                depth_stencil: Some(wgpu::DepthStencilState {
+                depth_stencil: depth_write_enabled.map(|depth_write_enabled| wgpu::DepthStencilState {
                     format: DEPTH_FORMAT,
                     depth_write_enabled: Some(depth_write_enabled),
                     depth_compare: Some(wgpu::CompareFunction::Greater),
@@ -848,10 +854,15 @@ impl WgpuRendererCore {
             None,
             wgpu::PrimitiveTopology::TriangleStrip,
             &[Some(color_target.clone())],
-            false,
+            Some(false),
             &shader_module,
         );
 
+        let opaque_target = wgpu::ColorTargetState {
+            format: surface_format,
+            blend: None,
+            write_mask: wgpu::ColorWrites::ALL,
+        };
         let opaque_quads = create_pipeline(
             "opaque_quads",
             "vs_opaque_quad",
@@ -860,13 +871,19 @@ impl WgpuRendererCore {
             &layouts.instances,
             None,
             wgpu::PrimitiveTopology::TriangleStrip,
-            &[Some(wgpu::ColorTargetState {
-                format: surface_format,
-                blend: None,
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
-            true,
+            &[Some(opaque_target.clone())],
+            Some(true),
             &shader_module,
+        );
+        let backdrop = create_pipeline(
+            "backdrop", "vs_quad", "fs_backdrop", &layouts.globals, &layouts.instances,
+            Some(&layouts.texture), wgpu::PrimitiveTopology::TriangleStrip,
+            &[Some(opaque_target.clone())], Some(false), &shader_module,
+        );
+        let present_backdrop = create_pipeline(
+            "present_backdrop", "vs_present_backdrop", "fs_present_backdrop", &layouts.globals, &layouts.instances,
+            Some(&layouts.texture), wgpu::PrimitiveTopology::TriangleStrip,
+            &[Some(opaque_target)], None, &shader_module,
         );
 
         let shadows = create_pipeline(
@@ -878,7 +895,7 @@ impl WgpuRendererCore {
             None,
             wgpu::PrimitiveTopology::TriangleStrip,
             &[Some(color_target.clone())],
-            false,
+            Some(false),
             &shader_module,
         );
 
@@ -891,7 +908,7 @@ impl WgpuRendererCore {
             None,
             wgpu::PrimitiveTopology::TriangleStrip,
             &[Some(color_target.clone())],
-            false,
+            Some(false),
             &shader_module,
         );
 
@@ -904,7 +921,7 @@ impl WgpuRendererCore {
             None,
             wgpu::PrimitiveTopology::TriangleStrip,
             &[Some(color_target.clone())],
-            false,
+            Some(false),
             &shader_module,
         );
 
@@ -917,7 +934,7 @@ impl WgpuRendererCore {
             Some(&layouts.texture),
             wgpu::PrimitiveTopology::TriangleStrip,
             &[Some(color_target.clone())],
-            false,
+            Some(false),
             &shader_module,
         );
 
@@ -948,7 +965,7 @@ impl WgpuRendererCore {
                     blend: Some(subpixel_blend),
                     write_mask: wgpu::ColorWrites::COLOR,
                 })],
-                false,
+                Some(false),
                 subpixel_module,
             ))
         } else {
@@ -964,7 +981,7 @@ impl WgpuRendererCore {
             Some(&layouts.texture),
             wgpu::PrimitiveTopology::TriangleStrip,
             &[Some(color_target.clone())],
-            false,
+            Some(false),
             &shader_module,
         );
 
@@ -977,13 +994,15 @@ impl WgpuRendererCore {
             None,
             wgpu::PrimitiveTopology::TriangleStrip,
             &[Some(color_target)],
-            false,
+            Some(false),
             &shader_module,
         );
 
         WgpuPipelines {
             quads,
             opaque_quads,
+            backdrop,
+            present_backdrop,
             shadows,
             path_tiles,
             underlines,
@@ -1293,11 +1312,8 @@ impl WgpuRendererCore {
             transient_attachments: context.supports_transient_attachments(),
             adapter_info: context.adapter.get_info(),
             depth_texture: None,
-            #[cfg(all(
-                not(target_family = "wasm"),
-                any(test, feature = "bench-support", feature = "test-support")
-            ))]
             target_format,
+            backdrop: None,
             max_texture_size,
         }
     }
@@ -1311,6 +1327,10 @@ impl WgpuRendererCore {
         surface_format: wgpu::TextureFormat,
         alpha_mode: wgpu::CompositeAlphaMode,
     ) {
+        if self.target_format != surface_format {
+            self.target_format = surface_format;
+            self.backdrop = None;
+        }
         self.resources.pipelines = Self::create_pipelines(
             &self.resources.device,
             &self.resources.bind_group_layouts,
@@ -1404,6 +1424,20 @@ impl WgpuRendererCore {
         );
         self.prepare_texture_bind_groups(scene);
         self.ensure_depth_texture(size);
+        let mut backdrops = scene.quads.iter().enumerate()
+            .filter_map(|(i, quad)| quad.background.is_backdrop_blur().then_some(i))
+            .peekable();
+        let height = size.height.0 as u32;
+        let backdrop = if backdrops.peek().is_some() {
+            let strip_height = backdrops.clone()
+                .map(|i| scene.quads[i].backdrop_rows(height).len() as u32)
+                .max().unwrap_or(0).max(1);
+            self.ensure_backdrop_textures(size.width.0 as u32, height, strip_height);
+            self.backdrop.as_ref()
+        } else {
+            None
+        };
+        let color_view = backdrop.map_or(frame_view, |textures| &textures.color_view);
         let depth_view = &self
             .depth_texture
             .as_ref()
@@ -1421,14 +1455,14 @@ impl WgpuRendererCore {
                     label: Some("main_encoder"),
                 });
 
-        {
+        let begin_pass = |encoder: &mut wgpu::CommandEncoder, load| {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("main_pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: frame_view,
+                    view: color_view,
                     resolve_target: None,
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(clear_color),
+                        load,
                         store: wgpu::StoreOp::Store,
                     },
                     depth_slice: None,
@@ -1442,13 +1476,23 @@ impl WgpuRendererCore {
                     stencil_ops: None,
                 }),
                 ..Default::default()
-            });
+            }).forget_lifetime();
             pass.set_bind_group(0, &self.resources().globals_bind_group, &[]);
+            pass
+        };
+        // The opaque shader visits quads front to back by reversing its instance indices.
+        let opaque_instances = |range: Range<usize>| {
+            let count = scene.quads.len();
+            instance_range(count - range.end..count - range.start)
+        };
 
+        {
+            let mut pass = begin_pass(&mut encoder, wgpu::LoadOp::Clear(clear_color));
+            // An opaque quad after a backdrop must stay out of that backdrop's snapshot.
             self.draw_instances(
                 &instance_bindings.quads,
                 &self.resources().pipelines.opaque_quads,
-                instance_range(0..scene.quads.len()),
+                opaque_instances(0..backdrops.peek().copied().unwrap_or(scene.quads.len())),
                 &mut pass,
             );
 
@@ -1475,8 +1519,51 @@ impl WgpuRendererCore {
                 );
 
                 match batch {
-                    PrimitiveBatch::Quads(range) => {
+                    PrimitiveBatch::Quads(mut range) => {
                         quad_cursor += range.len() as u32;
+                        while let Some(&i) = backdrops.peek().filter(|&&i| range.contains(&i)) {
+                            self.draw_instances(
+                                &instance_bindings.quads,
+                                &self.resources().pipelines.quads,
+                                instance_range(range.start..i),
+                                &mut pass,
+                            );
+                            let textures = backdrop.expect("backdrop textures");
+                            let rows = scene.quads[i].backdrop_rows(height);
+                            drop(pass);
+                            if !rows.is_empty() {
+                                encoder.copy_texture_to_texture(
+                                    wgpu::TexelCopyTextureInfo {
+                                        origin: wgpu::Origin3d { x: 0, y: rows.start, z: 0 },
+                                        ..textures.color.as_image_copy()
+                                    },
+                                    textures.snapshot.as_image_copy(),
+                                    wgpu::Extent3d {
+                                        width: size.width.0 as u32,
+                                        height: rows.len() as u32,
+                                        depth_or_array_layers: 1,
+                                    },
+                                );
+                            }
+                            pass = begin_pass(&mut encoder, wgpu::LoadOp::Load);
+                            if !rows.is_empty() {
+                                pass.set_bind_group(2, &textures.snapshot_binding, &[]);
+                                self.draw_instances(
+                                    &instance_bindings.quads,
+                                    &self.resources().pipelines.backdrop,
+                                    instance_range(i..i + 1),
+                                    &mut pass,
+                                );
+                            }
+                            backdrops.next();
+                            range.start = i + 1;
+                            self.draw_instances(
+                                &instance_bindings.quads,
+                                &self.resources().pipelines.opaque_quads,
+                                opaque_instances(range.start..backdrops.peek().copied().unwrap_or(scene.quads.len())),
+                                &mut pass,
+                            );
+                        }
                         self.draw_instances(
                             &instance_bindings.quads,
                             &self.resources().pipelines.quads,
@@ -1548,11 +1635,62 @@ impl WgpuRendererCore {
             }
         }
 
+        if let Some(textures) = backdrop {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("present_backdrop"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: frame_view,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                        store: wgpu::StoreOp::Store,
+                    },
+                    depth_slice: None,
+                })],
+                ..Default::default()
+            });
+            pass.set_bind_group(0, &self.resources().globals_bind_group, &[]);
+            pass.set_bind_group(2, &textures.color_binding, &[]);
+            self.draw_instances(
+                &instance_bindings.quads,
+                &self.resources().pipelines.present_backdrop,
+                0..1,
+                &mut pass,
+            );
+        }
+
         let submission = self
             .resources()
             .queue
             .submit(std::iter::once(encoder.finish()));
         Ok(submission)
+    }
+
+    fn ensure_backdrop_textures(&mut self, width: u32, height: u32, strip_height: u32) {
+        if self.backdrop.as_ref().is_some_and(|textures| {
+            textures.color.width() == width && textures.color.height() == height
+                && textures.snapshot.height() >= strip_height
+        }) {
+            return;
+        }
+        // Keep room for the feather to grow during scrolling without reallocating each frame.
+        let strip_height = strip_height.next_power_of_two().min(height);
+        let texture = |label, height, usage| self.resources().device.create_texture(&wgpu::TextureDescriptor {
+            label: Some(label),
+            size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: self.target_format,
+            usage: usage | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let color = texture("backdrop_color", height, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC);
+        let color_view = color.create_view(&wgpu::TextureViewDescriptor::default());
+        let color_binding = self.create_texture_bind_group("backdrop_color", &color_view);
+        let snapshot = texture("backdrop_snapshot", strip_height, wgpu::TextureUsages::COPY_DST);
+        let snapshot_binding = self.create_texture_bind_group("backdrop_snapshot", &snapshot.create_view(&wgpu::TextureViewDescriptor::default()));
+        self.backdrop = Some(BackdropTextures { color, color_view, color_binding, snapshot, snapshot_binding });
     }
 
     fn ensure_depth_texture(&mut self, size: Size<DevicePixels>) {
@@ -2246,10 +2384,157 @@ impl WgpuRenderer {
     }
 }
 
-#[cfg(all(
-    not(target_family = "wasm"),
-    any(test, feature = "bench-support", feature = "test-support")
-))]
+#[cfg(not(target_family = "wasm"))]
+impl WgpuRenderer {
+    /// Reads a scene back using the current window's device and atlas.
+    pub fn render_to_image_at(&mut self, scene: &Scene, size: Size<DevicePixels>) -> anyhow::Result<image::RgbaImage> {
+        anyhow::ensure!(!self.device_lost(), "GPU device lost");
+        let mut generation = self.device_errors.current_generation();
+        let core = self.core_mut().context("window renderer unavailable")?;
+        let target = core.readback_target(size)?;
+        core.render_frame(scene, &target.view, size, wgpu::Color::BLACK)?;
+        let image = core.read_image(&target.texture)?;
+        anyhow::ensure!(!self.device_lost(), "GPU device lost during readback");
+        if let Some(error) = self.device_errors.observe_error(&mut generation) {
+            anyhow::bail!("GPU error during readback: {error}");
+        }
+        Ok(image)
+    }
+}
+
+#[cfg(not(target_family = "wasm"))]
+impl WgpuRendererCore {
+    fn readback_target(&self, size: Size<DevicePixels>) -> anyhow::Result<HeadlessRenderTarget> {
+        anyhow::ensure!(
+            size.width.0 > 0 && size.height.0 > 0,
+            "invalid headless render target size: {size:?}"
+        );
+        anyhow::ensure!(
+            size.width.0 as u32 <= self.max_texture_size
+                && size.height.0 as u32 <= self.max_texture_size,
+            "headless render target size {size:?} exceeds maximum texture dimension {}",
+            self.max_texture_size
+        );
+        let texture = self
+            .resources
+            .device
+            .create_texture(&wgpu::TextureDescriptor {
+                label: Some("headless_render_target"),
+                size: wgpu::Extent3d {
+                    width: size.width.0 as u32,
+                    height: size.height.0 as u32,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: self.target_format,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+                view_formats: &[],
+            });
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        Ok(HeadlessRenderTarget { texture, view })
+    }
+
+    fn read_image(&self, target: &wgpu::Texture) -> anyhow::Result<image::RgbaImage> {
+        let width = target.width();
+        let height = target.height();
+        let bytes_per_row = width
+            .checked_mul(4)
+            .ok_or_else(|| anyhow::anyhow!("Headless render target row size overflowed"))?;
+        let padded_bytes_per_row = bytes_per_row
+            .checked_next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT)
+            .ok_or_else(|| anyhow::anyhow!("Headless padded row size overflowed"))?;
+        let buffer_size = u64::from(padded_bytes_per_row)
+            .checked_mul(u64::from(height))
+            .ok_or_else(|| anyhow::anyhow!("Headless readback buffer size overflowed"))?;
+        anyhow::ensure!(
+            buffer_size <= self.resources.device.limits().max_buffer_size,
+            "Headless readback buffer size {buffer_size} exceeds maximum buffer size {}",
+            self.resources.device.limits().max_buffer_size
+        );
+        let readback_buffer = self
+            .resources
+            .device
+            .create_buffer(&wgpu::BufferDescriptor {
+                label: Some("headless_readback_buffer"),
+                size: buffer_size,
+                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                mapped_at_creation: false,
+            });
+        let mut encoder = self.resources.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("headless_readback_encoder"),
+        });
+        encoder.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo {
+                texture: target,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::TexelCopyBufferInfo {
+                buffer: &readback_buffer,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(padded_bytes_per_row),
+                    rows_per_image: Some(height),
+                },
+            },
+            wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+        );
+        let submission = self
+            .resources
+            .queue
+            .submit(std::iter::once(encoder.finish()));
+        let (sender, receiver) = std::sync::mpsc::channel();
+        readback_buffer
+            .slice(..)
+            .map_async(wgpu::MapMode::Read, move |result| {
+                if sender.send(result).is_err() {
+                    log::error!("Headless readback receiver was dropped before mapping completed");
+                }
+            });
+        self.resources
+            .device
+            .poll(wgpu::PollType::Wait {
+                submission_index: Some(submission),
+                timeout: Some(std::time::Duration::from_secs(30)),
+            })
+            .map_err(|error| anyhow::anyhow!("Failed to wait for headless rendering: {error}"))?;
+        receiver
+            .recv_timeout(std::time::Duration::from_secs(30))
+            .map_err(|error| anyhow::anyhow!("Failed to receive headless mapping result: {error}"))?
+            .map_err(|error| anyhow::anyhow!("Failed to map headless readback buffer: {error}"))?;
+
+        let mapped_data = readback_buffer.slice(..).get_mapped_range()?;
+        let pixel_capacity = usize::try_from(u64::from(bytes_per_row) * u64::from(height))
+            .map_err(|_| anyhow::anyhow!("Headless image size exceeds addressable memory"))?;
+        let mut pixels = Vec::with_capacity(pixel_capacity);
+        for row in mapped_data
+            .chunks_exact(padded_bytes_per_row as usize)
+            .take(height as usize)
+        {
+            pixels.extend_from_slice(&row[..bytes_per_row as usize]);
+        }
+        drop(mapped_data);
+        readback_buffer.unmap();
+
+        if matches!(self.target_format, wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb) {
+            for pixel in pixels.chunks_exact_mut(4) {
+                pixel.swap(0, 2);
+            }
+        }
+
+        image::RgbaImage::from_raw(width, height, pixels)
+            .ok_or_else(|| anyhow::anyhow!("Failed to create image from headless pixel data"))
+    }
+}
+
+#[cfg(not(target_family = "wasm"))]
 struct HeadlessRenderTarget {
     texture: wgpu::Texture,
     view: wgpu::TextureView,
@@ -2306,44 +2591,9 @@ impl WgpuHeadlessRenderer {
     }
 
     fn ensure_render_target(&mut self, size: Size<DevicePixels>) -> anyhow::Result<()> {
-        anyhow::ensure!(
-            size.width.0 > 0 && size.height.0 > 0,
-            "invalid headless render target size: {size:?}"
-        );
-        anyhow::ensure!(
-            size.width.0 as u32 <= self.core.max_texture_size
-                && size.height.0 as u32 <= self.core.max_texture_size,
-            "headless render target size {size:?} exceeds maximum texture dimension {}",
-            self.core.max_texture_size
-        );
-        if self
-            .render_target
-            .as_ref()
-            .is_some_and(|target| target.size() == size)
-        {
-            return Ok(());
+        if self.render_target.as_ref().is_none_or(|target| target.size() != size) {
+            self.render_target = Some(self.core.readback_target(size)?);
         }
-
-        let texture = self
-            .core
-            .resources
-            .device
-            .create_texture(&wgpu::TextureDescriptor {
-                label: Some("headless_render_target"),
-                size: wgpu::Extent3d {
-                    width: size.width.0 as u32,
-                    height: size.height.0 as u32,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: self.core.target_format,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-                view_formats: &[],
-            });
-        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        self.render_target = Some(HeadlessRenderTarget { texture, view });
         Ok(())
     }
 
@@ -2376,115 +2626,11 @@ impl WgpuHeadlessRenderer {
         Ok(())
     }
 
-    /// Copies the current render target back to the CPU. Dimensions come from the
-    /// target texture itself, so the copy can never disagree with what was rendered.
     fn read_image(&mut self) -> anyhow::Result<image::RgbaImage> {
-        let target = self
-            .render_target
-            .as_ref()
-            .ok_or_else(|| anyhow::anyhow!("Headless render target was not created"))?;
-        let width = target.texture.width();
-        let height = target.texture.height();
-        let bytes_per_row = width
-            .checked_mul(4)
-            .ok_or_else(|| anyhow::anyhow!("Headless render target row size overflowed"))?;
-        let padded_bytes_per_row = bytes_per_row
-            .checked_next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT)
-            .ok_or_else(|| anyhow::anyhow!("Headless padded row size overflowed"))?;
-        let buffer_size = u64::from(padded_bytes_per_row)
-            .checked_mul(u64::from(height))
-            .ok_or_else(|| anyhow::anyhow!("Headless readback buffer size overflowed"))?;
-        anyhow::ensure!(
-            buffer_size <= self.core.resources.device.limits().max_buffer_size,
-            "Headless readback buffer size {buffer_size} exceeds maximum buffer size {}",
-            self.core.resources.device.limits().max_buffer_size
-        );
-        let readback_buffer = self
-            .core
-            .resources
-            .device
-            .create_buffer(&wgpu::BufferDescriptor {
-                label: Some("headless_readback_buffer"),
-                size: buffer_size,
-                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-                mapped_at_creation: false,
-            });
-        let mut encoder =
-            self.core
-                .resources
-                .device
-                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                    label: Some("headless_readback_encoder"),
-                });
-        encoder.copy_texture_to_buffer(
-            wgpu::TexelCopyTextureInfo {
-                texture: &target.texture,
-                mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
-            },
-            wgpu::TexelCopyBufferInfo {
-                buffer: &readback_buffer,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(padded_bytes_per_row),
-                    rows_per_image: Some(height),
-                },
-            },
-            wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-        );
-        let submission = self
-            .core
-            .resources
-            .queue
-            .submit(std::iter::once(encoder.finish()));
-        let (sender, receiver) = std::sync::mpsc::channel();
-        readback_buffer
-            .slice(..)
-            .map_async(wgpu::MapMode::Read, move |result| {
-                if sender.send(result).is_err() {
-                    log::error!("Headless readback receiver was dropped before mapping completed");
-                }
-            });
-        self.core
-            .resources
-            .device
-            .poll(wgpu::PollType::Wait {
-                submission_index: Some(submission),
-                timeout: Some(std::time::Duration::from_secs(30)),
-            })
-            .map_err(|error| anyhow::anyhow!("Failed to wait for headless rendering: {error}"))?;
-        receiver
-            .recv_timeout(std::time::Duration::from_secs(30))
-            .map_err(|error| anyhow::anyhow!("Failed to receive headless mapping result: {error}"))?
-            .map_err(|error| anyhow::anyhow!("Failed to map headless readback buffer: {error}"))?;
+        let target = self.render_target.as_ref().context("Headless render target was not created")?;
+        let image = self.core.read_image(&target.texture)?;
         self.check_gpu_errors()?;
-
-        let mapped_data = readback_buffer.slice(..).get_mapped_range()?;
-        let pixel_capacity = usize::try_from(u64::from(bytes_per_row) * u64::from(height))
-            .map_err(|_| anyhow::anyhow!("Headless image size exceeds addressable memory"))?;
-        let mut pixels = Vec::with_capacity(pixel_capacity);
-        for row in mapped_data
-            .chunks_exact(padded_bytes_per_row as usize)
-            .take(height as usize)
-        {
-            pixels.extend_from_slice(&row[..bytes_per_row as usize]);
-        }
-        drop(mapped_data);
-        readback_buffer.unmap();
-
-        if self.core.target_format == wgpu::TextureFormat::Bgra8Unorm {
-            for pixel in pixels.chunks_exact_mut(4) {
-                pixel.swap(0, 2);
-            }
-        }
-
-        image::RgbaImage::from_raw(width, height, pixels)
-            .ok_or_else(|| anyhow::anyhow!("Failed to create image from headless pixel data"))
+        Ok(image)
     }
 }
 

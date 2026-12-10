@@ -1,19 +1,19 @@
-<title>Quiet 里的 Markdown</title>
-<p>Quiet 原样读写 Markdown：<code>.md</code> 文件始终是 <code>.md</code> 文件，不管它在文档文件夹里还是电脑上别的地方，其他 Markdown 编辑器照样能用。想找个真实的文件试试，打开这个文件夹里的 {{doc:md-example}}。</p>
+<title>轻羽里的 Markdown</title>
+<p>轻羽原样读写 Markdown：<code>.md</code> 文件始终是 <code>.md</code> 文件，不管它在文档文件夹里还是电脑上别的地方，其他 Markdown 编辑器照样能用。想找个真实的文件试试，打开这个文件夹里的 {{doc:md-example}}。</p>
 <h1>文档文件夹里的 Markdown</h1><p>文档文件夹里的每个 <code>.md</code> 文件都会作为文档显示在侧栏里。要新建一个，在文件夹的“新建”菜单里选“Markdown”。在 设置 › 编辑 的“快捷新建默认类型”里，可以让 <code>⌘ N</code> 总是新建 Markdown。保持默认的“记住上次”时，在 Obsidian 库或者 <code>.md</code> 文件占多数的文件夹里，<code>⌘ N</code> 和快速笔记也会新建 Markdown。</p>
-<h1>电脑上的 Markdown 文件</h1><p>在“文件”菜单中选择“打开 Markdown 文件…”，或按 <code>⌘ O</code>。在访达中，也可以用“打开方式 › Quiet”打开。文件在单独的窗口里打开，在原位置编辑：不会复制到文档文件夹，侧栏里只放文件夹。</p>
-<ul><li><b>只提供 Markdown 能表达的内容：</b>Markdown 页面只提供 Markdown 能保存的功能。颜色、对齐、高亮块、分栏、公式、按钮、提醒、倒计时、图标和封面都不会出现在它的菜单里。</li><li><b>你的格式原样保留：</b>保存时只重写你改动过的块，其他行、空行和 front matter 都保持原样。</li><li><b>图片放在文件旁边：</b>粘贴或插入的图片会复制到以文件命名的文件夹里，比如 <code>计划.assets</code>，并用相对路径链接。</li><li><b>标题就是文件名：</b>重命名页面，就是重命名文件。</li><li><b>外部修改不被覆盖：</b>如果文件打开期间有其他应用保存了它，Quiet 不会覆盖。</li></ul>
+<h1>电脑上的 Markdown 文件</h1><p>在“文件”菜单中选择“打开 Markdown 文件…”，或按 <code>⌘ O</code>。在访达中，也可以用“打开方式 › 轻羽”打开。文件在单独的窗口里打开，在原位置编辑：不会复制到文档文件夹，侧栏里只放文件夹。</p>
+<ul><li><b>只提供 Markdown 能表达的内容：</b>Markdown 页面只提供 Markdown 能保存的功能。颜色、对齐、高亮块、分栏、按钮、提醒、倒计时、图标和封面都不会出现在它的菜单里；公式存为 <code>$…$</code>，正文和表格单元格里都能用。</li><li><b>你的格式原样保留：</b>保存时只重写你改动过的块，其他行、空行和 front matter 都保持原样。</li><li><b>图片放在文件旁边：</b>粘贴或插入的图片会复制到以文件命名的文件夹里，比如 <code>计划.assets</code>，并用相对路径链接。</li><li><b>标题就是文件名：</b>重命名页面，就是重命名文件。</li><li><b>外部修改不被覆盖：</b>如果文件打开期间有其他应用保存了它，轻羽不会覆盖。</li></ul>
 <p>在条目的“更多”菜单里，可以“导入到文档库”（复制一份到文档文件夹），在访达中显示该文件，或“从列表中移除”。从列表中移除不会删除文件。</p>
-<h1>和 Obsidian 共用一个库</h1><p>Obsidian 的库就是一个放 Markdown 文件的文件夹。Quiet 可以原位打开它，两个应用编辑的是同一份文件。点侧栏顶部的“添加文件夹”，选中库文件夹即可；也可以在新建菜单里选 导入 › 从其他应用导入… › Obsidian，再选“原位打开（推荐）”。想要一份互不影响的副本，就选“导入一份副本”。</p>
-<ul><li><b>没改的不动：</b>没改过的文件不会被重写；改过的文件里，没改的行原样保留。</li><li><b>附件放进库的附件文件夹：</b>在库里的笔记中粘贴或插入图片和文件，保存时会复制到 Obsidian 设置的附件文件夹（“文件与链接”里的附件存放位置）。粘贴的截图命名为 <code>Pasted image 20261203101500</code> 这样的名字，链接按库的设置写成 <code>![[…]]</code> 或 <code>![](…)</code>。</li><li><b>新建的是 Markdown：</b>在库里按 <code>⌘ N</code> 或记快速笔记，新建的是 <code>.md</code> 文件。只有把“快捷新建默认类型”固定为“文档”时才不是。</li><li><b>改名时链接跟着改：</b>重命名或移动一篇笔记，其他笔记里指向它的 <code>[[…]]</code> 链接和 <code>![[…]]</code> 嵌入会一起更新，和 Obsidian 一样。如果在 Obsidian 里关掉了自动更新内部链接，Quiet 也不改。</li><li><b>Quiet 的文件放在 <code>.quiet</code> 里：</b>Quiet 会在库里建一个隐藏的 <code>.quiet</code> 文件夹，存放置顶、排序、历史版本和回收站。里面自带一个 <code>.gitignore</code>，库用 Git 同步时，只属于这台电脑的文件（比如历史版本）不会被提交。<code>.obsidian</code> 文件夹 Quiet 只读不改。</li></ul>
-<callout emoji="🧭" background-color="light-gray"><p>Quiet 还不认识的 Obsidian 写法，比如 <code>==高亮==</code>、<code>#标签</code>、<code>%%注释%%</code> 和笔记嵌入，会显示为普通文字，文件里原样保留。</p></callout>
-<h1>Markdown 页面能写什么</h1><p>Markdown 本身包括标题、段落、粗体斜体、列表、引用、代码、链接和图片。Quiet 还读写几种常见的扩展和约定，分别是：</p>
+<h1>和 Obsidian 共用一个库</h1><p>Obsidian 的库就是一个放 Markdown 文件的文件夹。轻羽可以原位打开它，两个应用编辑的是同一份文件。在桌面端，打开 设置 › 存储与同步 › 存储 › 更改，选中库文件夹即可；也可以在新建菜单里选 导入 › 从其他应用导入… › Obsidian，再选“原位打开（推荐）”。想要一份互不影响的副本，就选“导入一份副本”。</p>
+<ul><li><b>没改的不动：</b>没改过的文件不会被重写；改过的文件里，没改的行原样保留。</li><li><b>附件放进库的附件文件夹：</b>在库里的笔记中粘贴或插入图片和文件，保存时会复制到 Obsidian 设置的附件文件夹（“文件与链接”里的附件存放位置）。粘贴的截图命名为 <code>Pasted image 20261203101500</code> 这样的名字，链接按库的设置写成 <code>![[…]]</code> 或 <code>![](…)</code>。</li><li><b>新建的是 Markdown：</b>在库里按 <code>⌘ N</code> 或记快速笔记，新建的是 <code>.md</code> 文件。只有把“快捷新建默认类型”固定为“文档”时才不是。</li><li><b>改名时链接跟着改：</b>重命名或移动一篇笔记，其他笔记里指向它的 <code>[[…]]</code> 链接和 <code>![[…]]</code> 嵌入会一起更新，和 Obsidian 一样。如果在 Obsidian 里关掉了自动更新内部链接，轻羽也不改。</li><li><b>轻羽的文件放在 <code>.quiet</code> 里：</b>轻羽会在库里建一个隐藏的 <code>.quiet</code> 文件夹，存放置顶、排序、历史版本和回收站。里面自带一个 <code>.gitignore</code>，库用 Git 同步时，只属于这台电脑的文件（比如历史版本）不会被提交。<code>.obsidian</code> 文件夹轻羽只读不改。</li></ul>
+<callout emoji="🧭" background-color="light-gray"><p>轻羽还不认识的 Obsidian 写法，比如 <code>==高亮==</code>、<code>#标签</code>、<code>%%注释%%</code> 和笔记嵌入，会显示为普通文字，文件里原样保留。</p></callout>
+<h1>Markdown 页面能写什么</h1><p>Markdown 本身包括标题、段落、粗体斜体、列表、引用、代码、链接和图片。轻羽还读写几种常见的扩展和约定，分别是：</p>
 <table><colgroup><col width="230"/><col width="460"/></colgroup><thead><tr><th><p>内容</p></th><th><p>来源</p></th></tr></thead><tbody>
 <tr><td><p>标题、列表、引用、代码块、链接、图片、粗体和斜体</p></td><td><p>标准 Markdown（CommonMark）</p></td></tr>
 <tr><td><p>表格、任务列表、删除线</p></td><td><p>GFM，即 GitHub 带火的扩展语法</p></td></tr>
-<tr><td><p>front matter</p></td><td><p>一种约定：文件开头两行 <code>---</code> 之间的 YAML。Quiet 把它显示为标题下方的属性，可以编辑、添加、删除，没改的部分原样保留。</p></td></tr>
+<tr><td><p>front matter</p></td><td><p>一种约定：文件开头两行 <code>---</code> 之间的 YAML。轻羽把它显示为标题下方的属性，可以编辑、添加、删除，没改的部分原样保留。</p></td></tr>
 <tr><td><p>公式</p></td><td><p>一种约定：写在 <code>$</code> 或 <code>$$</code> 之间的 LaTeX</p></td></tr>
-<tr><td><p>Mermaid 图表</p></td><td><p>一种约定：语言写成 <code>mermaid</code> 的代码块。Quiet 会把它画成图（和 GitHub、Obsidian 一样）；文件里仍是标准代码块，在不支持的编辑器里显示为代码。</p></td></tr>
+<tr><td><p>Mermaid 图表</p></td><td><p>一种约定：语言写成 <code>mermaid</code> 的代码块。轻羽会把它画成图（和 GitHub、Obsidian 一样）；文件里仍是标准代码块，在不支持的编辑器里显示为代码。</p></td></tr>
 </tbody></table>
 <h1>在任何页面里打 Markdown</h1><p>不管是不是 Markdown 页面，输入下面这些标记都会即时排版。除非另有说明，都是在行首输入标记再加一个空格。</p>
 <table><colgroup><col width="310"/><col width="380"/></colgroup><tbody>
@@ -21,6 +21,6 @@
 </tbody></table>
 <h2>全角写法</h2><p>用中文输入法时不用切换到半角：<code>＃</code>、<code>－</code>、<code>＋</code>、<code>＊</code>、<code>＞</code>、<code>》</code>、<code>｜</code> 和 <code>1．</code>、<code>1。</code> 与对应的半角符号效果相同；<code>——</code> 变成无序列表，<code>【】</code> 变成任务，<code>···</code> 或 <code>｀｀｀</code> 变成代码块；在空行输入 <code>、</code> 会打开斜杠菜单。</p>
 <p>转换后立刻按 <code>⌘ Z</code>，可以撤销转换、保留原样输入的字符。</p>
-<h1>导出为 Markdown</h1><p>任何文档都能导出成 Markdown：打开文档的“更多”菜单，或右键点击侧栏中的条目，选择下载格式。</p><grid><column width-ratio="0.5"><h3>仅文本</h3><p>导出单个 Markdown 文件，不复制图片和附件。</p></column><column width-ratio="0.5"><h3>所有内容</h3><p>导出 Markdown 文件和一个资源文件夹。图片和附件以相对路径链接。</p></column></grid><h1>转换格式</h1><p>想把文档彻底变成 Markdown 文件，或把 Markdown 文件变成 Quiet 文档，在侧栏右键点击它，选择“转换为 Markdown”或“转换为 Quiet 文档”。它的位置、置顶和历史版本都保留，指向它的链接会跟着新文件走。另一种格式存不下的内容（比如颜色、分栏）会先列出来，确认后再转换。原文件会移到回收站。</p>
+<h1>导出为 Markdown</h1><p>任何文档都能导出成 Markdown：打开文档的“更多”菜单，或右键点击侧栏中的条目，选择下载格式。</p><grid><column width-ratio="0.5"><h3>仅文本</h3><p>导出单个 Markdown 文件，不复制图片和附件。</p></column><column width-ratio="0.5"><h3>所有内容</h3><p>导出 Markdown 文件和一个资源文件夹。图片和附件以相对路径链接。</p></column></grid><h1>转换格式</h1><p>想把文档彻底变成 Markdown 文件，或把 Markdown 文件变成轻羽文档，在侧栏右键点击它，选择“转换为 Markdown”或“转换为轻羽文档”。它的位置、置顶和历史版本都保留，指向它的链接会跟着新文件走。另一种格式存不下的内容（比如颜色、分栏）会先列出来，确认后再转换。原文件会移到回收站。</p>
 <p>有些富文本排版在 Markdown 中没有完全对应的写法：</p><table><colgroup><col width="220"/><col width="470"/></colgroup><tbody><tr><td><p>高亮块</p></td><td><p>以高亮块图标开头的引用</p></td></tr><tr><td><p>公式</p></td><td><p>用美元符号包裹的 LaTeX</p></td></tr><tr><td><p>表格</p></td><td><p>用竖线分隔的表格；单元格中的多个段落用换行分隔</p></td></tr><tr><td><p>分栏</p></td><td><p>各栏内容依次排列，而不是并排</p></td></tr><tr><td><p>颜色和精细排版</p></td><td><p>无法全部保留；在意外观时，请导出 PDF</p></td></tr></tbody></table>
 <hr/><p>下一篇：{{doc:boards}}。</p>

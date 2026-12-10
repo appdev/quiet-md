@@ -472,7 +472,7 @@ CLI 和应用在同一台机器上算同一台设备，共用钥匙串里的会�
 
 - **环境**：`dev`（本地 `wrangler dev`）、`staging`（`staging.api.quiet.md`、`staging.app.quiet.md`）、`prod`。每个环境各有一套 D1、R2、DO 命名空间，由 wrangler 的环境配置管理。部署走 CI：合进 main 自动部署 staging，打 tag 才部署 prod。
 - **日志**：Workers Logs，Logpush 写进 R2 的 `logs/`，保留 30 天。日志里只记路由、状态码、耗时、`user_id` 的哈希，不记文件名和内容。
-- **指标**：Analytics Engine，记录请求数和错误率（按路由）、提交延迟、对象上传字节、CAS 冲突率、WebSocket 连接数、配额拒绝次数。指标看板放进现有的统计看板（stats.quiet.md）。
+- **指标**：Analytics Engine，记录请求数和错误率（按路由）、提交延迟、对象上传字节、CAS 冲突率、WebSocket 连接数、配额拒绝次数。
 - **告警**：Cloudflare 通知（错误率、Worker 异常）加一个每分钟跑的健康检查 Cron（登录 → 建库 → 提交 → 读回 → 删除），失败就发通知给维护者。
 - **客户端错误上报**：同步失败的类别和次数（不含文件名和内容），沿用现有的匿名统计渠道，设置里可以关掉。
 - **备份**：

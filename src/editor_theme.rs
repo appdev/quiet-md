@@ -47,19 +47,7 @@ macro_rules! tokens {
         }
     };
 }
-tokens!(
-    text, text_caption, text_placeholder, block_placeholder, text_disabled, text_code,
-    link, link_hover, primary, primary_500, primary_fill_1, bg_body,
-    bg_overlay, line_divider, line_border, fill_hover, fill_hover_strong, fill_pressed,
-    fill_turninto_active, selection, block_hover, block_selected, handle_active, size_cell,
-    size_cell_border, size_cell_active, size_cell_disabled, swatch_border, block_bg_area, todo_done,
-    shadow, code_hover_ring, quote_bar, caret, pinned,
-    table_header, table_line, table_bar_hover, table_bar_selected, danger_bar, danger_cell,
-    danger, window, sidebar_text, sidebar_hover, sidebar_selected, sidebar_section,
-    button_border, code_chip, code_chip_border, code_bg, code_gutter, code_gutter_line,
-    code_border, code_line_number, caption, menu_highlight, popover_bg, separator_dots,
-    todo_box, code_text, spelling, grammar, comment_bg, comment_bg_active, comment_line,
-);
+fdl_html::document_tokens!(tokens);
 fn hue(name: &str) -> &str { name.strip_prefix("light-").or_else(|| name.strip_prefix("medium-")).unwrap_or(name) }
 pub fn text_color(name: &str) -> Option<gpui::Hsla> { style().palette("color", name).or_else(|| if crate::settings::feishu() { crate::feishu_theme::text_color(name) } else { crate::theme::text_color(name) }) }
 pub fn bg_color(name: &str) -> Option<gpui::Hsla> { style().palette("highlight", name).or_else(|| if crate::settings::feishu() { crate::feishu_theme::bg_color(name) } else { crate::theme::bg_color(name) }) }

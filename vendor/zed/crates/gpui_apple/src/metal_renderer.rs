@@ -132,6 +132,12 @@ pub struct MetalRenderer {
     shadows_pipeline_state: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
     quads_pipeline_state: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
     opaque_quads_pipeline_state: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
+    backdrop_pipeline_state: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
+    backdrop_kawase_down_state: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
+    backdrop_kawase_up_state: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
+    backdrop_present_state: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
+    /// [color, snapshot (1x), half (1/2), quarter (1/4), eighth (1/8), sixteenth (1/16), up_eighth (1/8), up_quarter (1/4)]
+    backdrop_textures: Option<[Retained<ProtocolObject<dyn MTLTexture>>; 8]>,
     underlines_pipeline_state: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
     monochrome_sprites_pipeline_state: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
     polychrome_sprites_pipeline_state: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
@@ -377,7 +383,6 @@ impl MetalRenderer {
         let core_video_texture_cache = unsafe { CFRetained::from_raw(cache) };
 
         Ok(Self {
-            device,
             layer,
             presents_with_transaction: false,
             display_link_mode: DisplayLinkMode::Detached,
@@ -389,6 +394,12 @@ impl MetalRenderer {
             shadows_pipeline_state,
             quads_pipeline_state,
             opaque_quads_pipeline_state,
+            backdrop_pipeline_state: build_pipeline_state(&device, &library, "backdrop", "quad_vertex", "backdrop_fragment", MTLPixelFormat::BGRA8Unorm, false)?,
+            backdrop_kawase_down_state: build_pipeline_state(&device, &library, "backdrop_kawase_down", "backdrop_present_vertex", "backdrop_kawase_down_fragment", MTLPixelFormat::BGRA8Unorm, false)?,
+            backdrop_kawase_up_state: build_pipeline_state(&device, &library, "backdrop_kawase_up", "backdrop_present_vertex", "backdrop_kawase_up_fragment", MTLPixelFormat::BGRA8Unorm, false)?,
+            backdrop_present_state: build_pipeline_state(&device, &library, "backdrop_present", "backdrop_present_vertex", "backdrop_present_fragment", MTLPixelFormat::BGRA8Unorm, false)?,
+            backdrop_textures: None,
+            device,
             underlines_pipeline_state,
             monochrome_sprites_pipeline_state,
             polychrome_sprites_pipeline_state,
@@ -638,7 +649,7 @@ impl MetalRenderer {
 
     /// Renders a scene into a new offscreen texture of `size` and reads it
     /// back, without presenting anything.
-    fn render_offscreen(&mut self, scene: &Scene, size: Size<DevicePixels>) -> Result<RgbaImage> {
+    pub fn render_offscreen(&mut self, scene: &Scene, size: Size<DevicePixels>) -> Result<RgbaImage> {
         if size.width.0 <= 0 || size.height.0 <= 0 {
             anyhow::bail!("Invalid size for render_offscreen: {:?}", size);
         }
@@ -744,37 +755,28 @@ impl MetalRenderer {
             .commandBuffer()
             .context("creating command buffer")?;
         let alpha = if self.opaque { 1. } else { 0. };
+        let mut backdrops = scene.quads.iter().enumerate()
+            .filter_map(|(i, quad)| quad.background.is_backdrop_blur().then_some(i)).peekable();
+        let textures = if backdrops.peek().is_some() {
+            let strip_height = backdrops.clone().map(|i| scene.quads[i].backdrop_rows(texture.height() as u32).len()).max().unwrap_or(0).max(1);
+            Some(self.backdrop_textures_matching(texture, strip_height)?)
+        } else { None };
+        let color = textures.as_ref().map_or(texture, |textures| &*textures[0]);
         let depth_texture = self.depth_texture_matching(texture)?;
-
-        let command_encoder = new_command_encoder_for_texture(
-            &command_buffer,
-            texture,
-            &depth_texture,
-            viewport_size,
-            MTLClearColor {
-                red: 0.,
-                green: 0.,
-                blue: 0.,
-                alpha,
-            },
-        )?;
+        let clear = MTLClearColor { red: 0., green: 0., blue: 0., alpha };
         let depth_scale = quad_depth_scale(scene.quads.len());
-        // SAFETY: Metal copies both values, which match every vertex shader's
-        // `GlobalInputIndex_ViewportSize` and `GlobalInputIndex_DepthScale` arguments.
-        unsafe {
-            command_encoder.setVertexBytes_length_atIndex(
-                ptr::NonNull::from(&viewport_size).cast(),
-                mem::size_of_val(&viewport_size),
-                GlobalInputIndex::ViewportSize as usize,
-            );
-            command_encoder.setVertexBytes_length_atIndex(
-                ptr::NonNull::from(&depth_scale).cast(),
-                mem::size_of_val(&depth_scale),
-                GlobalInputIndex::DepthScale as usize,
-            );
-        }
+        let pass = |load| {
+            let encoder = new_command_encoder_for_texture(&command_buffer, color, &depth_texture, viewport_size, clear, load)?;
+            // SAFETY: Metal copies the values, which match the shaders' argument layouts.
+            unsafe {
+                encoder.setVertexBytes_length_atIndex(ptr::NonNull::from(&viewport_size).cast(), mem::size_of_val(&viewport_size), GlobalInputIndex::ViewportSize as usize);
+                encoder.setVertexBytes_length_atIndex(ptr::NonNull::from(&depth_scale).cast(), mem::size_of_val(&depth_scale), GlobalInputIndex::DepthScale as usize);
+            }
+            Ok::<_, anyhow::Error>(encoder)
+        };
+        let mut command_encoder = pass(MTLLoadAction::Clear)?;
 
-        self.draw_opaque_quads(scene.quads.len(), instance_bindings, &command_encoder);
+        self.draw_opaque_quads(0..backdrops.peek().copied().unwrap_or(scene.quads.len()), instance_bindings, &command_encoder);
         command_encoder.setDepthStencilState(Some(&self.depth_test_state));
 
         let mut quad_cursor: u32 = 0;
@@ -801,8 +803,41 @@ impl MetalRenderer {
                 PrimitiveBatch::Shadows(range) => {
                     self.draw_shadows(range, instance_bindings, &command_encoder)
                 }
-                PrimitiveBatch::Quads(range) => {
+                PrimitiveBatch::Quads(mut range) => {
                     quad_cursor += range.len() as u32;
+                    while let Some(&i) = backdrops.peek().filter(|&&i| range.contains(&i)) {
+                        let btex = textures.as_ref().expect("backdrop textures");
+                        let snapshot = &btex[1];
+                        let half = &btex[2];
+                        let quarter = &btex[3];
+                        let eighth = &btex[4];
+                        let sixteenth = &btex[5];
+                        let up_eighth = &btex[6];
+                        let far = &btex[7];
+                        self.draw_quads(range.start..i, instance_bindings, &command_encoder);
+                        command_encoder.endEncoding();
+                        Self::copy_backdrop(&command_buffer, &scene.quads[i], color, snapshot)?;
+                        // 4-level Dual Kawase pyramid: 1x -> 1/2 -> 1/4 -> 1/8 -> 1/16 -> up 1/8 -> up 1/4
+                        // Gives true ~20-24pt Retina frosted glass blur; mid uses quarter (1/4), far uses up_quarter.
+                        Self::run_backdrop_pass(&command_buffer, &self.backdrop_kawase_down_state, snapshot, half)?;
+                        Self::run_backdrop_pass(&command_buffer, &self.backdrop_kawase_down_state, half, quarter)?;
+                        Self::run_backdrop_pass(&command_buffer, &self.backdrop_kawase_down_state, quarter, eighth)?;
+                        Self::run_backdrop_pass(&command_buffer, &self.backdrop_kawase_down_state, eighth, sixteenth)?;
+                        Self::run_backdrop_pass(&command_buffer, &self.backdrop_kawase_up_state, sixteenth, up_eighth)?;
+                        Self::run_backdrop_pass(&command_buffer, &self.backdrop_kawase_up_state, up_eighth, far)?;
+                        command_encoder = pass(MTLLoadAction::Load)?;
+                        command_encoder.setRenderPipelineState(&self.backdrop_pipeline_state);
+                        unsafe {
+                            command_encoder.setFragmentTexture_atIndex(Some(snapshot), 0);
+                            command_encoder.setFragmentTexture_atIndex(Some(quarter), 1);
+                            command_encoder.setFragmentTexture_atIndex(Some(far), 2);
+                        }
+                        Self::encode_quads(i..i + 1, instance_bindings, &command_encoder);
+                        backdrops.next();
+                        range.start = i + 1;
+                        self.draw_opaque_quads(range.start..backdrops.peek().copied().unwrap_or(scene.quads.len()), instance_bindings, &command_encoder);
+                        command_encoder.setDepthStencilState(Some(&self.depth_test_state));
+                    }
                     self.draw_quads(range, instance_bindings, &command_encoder)
                 }
                 PrimitiveBatch::Paths(range) => {
@@ -852,7 +887,106 @@ impl MetalRenderer {
 
         command_encoder.endEncoding();
 
+        if textures.is_some() {
+            let present = new_command_encoder_for_texture(&command_buffer, texture, &depth_texture, viewport_size, clear, MTLLoadAction::DontCare)?;
+            present.setRenderPipelineState(&self.backdrop_present_state);
+            unsafe {
+                present.setFragmentTexture_atIndex(Some(color), 0);
+                present.drawPrimitives_vertexStart_vertexCount(MTLPrimitiveType::TriangleStrip, 0, 4);
+            }
+            present.endEncoding();
+        }
+
         Ok(command_buffer)
+    }
+
+    fn backdrop_textures_matching(&mut self, target: &ProtocolObject<dyn MTLTexture>, strip_height: usize) -> Result<[Retained<ProtocolObject<dyn MTLTexture>>; 8]> {
+        if let Some(textures) = &self.backdrop_textures
+            && textures[0].width() == target.width() && textures[0].height() == target.height() && textures[1].height() == strip_height {
+            return Ok(textures.clone());
+        }
+        let alloc = |w: usize, h: usize| -> Result<Retained<ProtocolObject<dyn MTLTexture>>> {
+            let descriptor = MTLTextureDescriptor::new();
+            unsafe {
+                descriptor.setWidth(w.max(1));
+                descriptor.setHeight(h.max(1));
+            }
+            descriptor.setPixelFormat(target.pixelFormat());
+            descriptor.setStorageMode(MTLStorageMode::Private);
+            descriptor.setUsage(MTLTextureUsage::RenderTarget | MTLTextureUsage::ShaderRead);
+            self.device.newTextureWithDescriptor(&descriptor).context("allocating backdrop texture")
+        };
+        let w = target.width();
+        let h = target.height();
+        let w2 = w.div_ceil(2);
+        let h2 = strip_height.div_ceil(2);
+        let w4 = w2.div_ceil(2);
+        let h4 = h2.div_ceil(2);
+        let w8 = w4.div_ceil(2);
+        let h8 = h4.div_ceil(2);
+        let w16 = w8.div_ceil(2);
+        let h16 = h8.div_ceil(2);
+        let textures = [
+            alloc(w, h)?,
+            alloc(w, strip_height)?,
+            alloc(w2, h2)?,
+            alloc(w4, h4)?,
+            alloc(w8, h8)?,
+            alloc(w16, h16)?,
+            alloc(w8, h8)?,
+            alloc(w4, h4)?,
+        ];
+        self.backdrop_textures = Some(textures.clone());
+        Ok(textures)
+    }
+
+    fn run_backdrop_pass(
+        command_buffer: &ProtocolObject<dyn MTLCommandBuffer>,
+        pipeline: &ProtocolObject<dyn MTLRenderPipelineState>,
+        src: &ProtocolObject<dyn MTLTexture>,
+        dst: &ProtocolObject<dyn MTLTexture>,
+    ) -> Result<()> {
+        let render_pass_descriptor = MTLRenderPassDescriptor::new();
+        let color_attachment = unsafe {
+            render_pass_descriptor
+                .colorAttachments()
+                .objectAtIndexedSubscript(0)
+        };
+        color_attachment.setTexture(Some(dst));
+        color_attachment.setLoadAction(MTLLoadAction::DontCare);
+        color_attachment.setStoreAction(MTLStoreAction::Store);
+        let encoder = command_buffer
+            .renderCommandEncoderWithDescriptor(&render_pass_descriptor)
+            .context("creating backdrop blur pass encoder")?;
+        encoder.setViewport(MTLViewport {
+            originX: 0.0,
+            originY: 0.0,
+            width: dst.width() as f64,
+            height: dst.height() as f64,
+            znear: 0.0,
+            zfar: 1.0,
+        });
+        encoder.setRenderPipelineState(pipeline);
+        unsafe {
+            encoder.setFragmentTexture_atIndex(Some(src), 0);
+            encoder.drawPrimitives_vertexStart_vertexCount(MTLPrimitiveType::TriangleStrip, 0, 4);
+        }
+        encoder.endEncoding();
+        Ok(())
+    }
+
+    fn copy_backdrop(command_buffer: &ProtocolObject<dyn MTLCommandBuffer>, quad: &gpui::Quad,
+        color: &ProtocolObject<dyn MTLTexture>, snapshot: &ProtocolObject<dyn MTLTexture>) -> Result<()> {
+        let rows = quad.backdrop_rows(color.height() as u32);
+        if !rows.is_empty() {
+            let blit = command_buffer.blitCommandEncoder().context("copying the backdrop")?;
+            let origin = MTLOrigin { x: 0, y: rows.start as usize, z: 0 };
+            let size = MTLSize { width: color.width(), height: rows.len(), depth: 1 };
+            let destination = MTLOrigin { x: 0, y: 0, z: 0 };
+            unsafe { blit.copyFromTexture_sourceSlice_sourceLevel_sourceOrigin_sourceSize_toTexture_destinationSlice_destinationLevel_destinationOrigin(color, 0, 0, origin, size, snapshot, 0, 0, destination); }
+            blit.endEncoding();
+        }
+        Ok(())
     }
 
     fn depth_texture_matching(
@@ -890,14 +1024,14 @@ impl MetalRenderer {
 
     fn draw_opaque_quads(
         &self,
-        quad_count: usize,
+        quads: Range<usize>,
         instance_bindings: &InstanceBindings,
         command_encoder: &ProtocolObject<dyn MTLRenderCommandEncoder>,
     ) {
-        if quad_count == 0 {
+        if quads.is_empty() {
             return;
         }
-        let quad_count_value = quad_count as u32;
+        let quad_count_value = quads.end as u32;
 
         command_encoder.setRenderPipelineState(&self.opaque_quads_pipeline_state);
         command_encoder.setDepthStencilState(Some(&self.depth_write_state));
@@ -918,7 +1052,7 @@ impl MetalRenderer {
                 MTLPrimitiveType::TriangleStrip,
                 0,
                 4,
-                quad_count,
+                quads.len(),
                 0,
             );
         }
@@ -1018,6 +1152,10 @@ impl MetalRenderer {
         }
 
         command_encoder.setRenderPipelineState(&self.quads_pipeline_state);
+        Self::encode_quads(quads, instance_bindings, command_encoder);
+    }
+
+    fn encode_quads(quads: Range<usize>, instance_bindings: &InstanceBindings, command_encoder: &ProtocolObject<dyn MTLRenderCommandEncoder>) {
         // SAFETY: The scene's quad range matches the uploaded shader layouts and slots.
         // Metal retains the buffers, and writer.finish publishes their writes.
         unsafe {
@@ -1287,6 +1425,7 @@ fn new_command_encoder_for_texture(
     depth_texture: &ProtocolObject<dyn MTLTexture>,
     viewport_size: Size<DevicePixels>,
     clear_color: MTLClearColor,
+    load: MTLLoadAction,
 ) -> Result<Retained<ProtocolObject<dyn MTLRenderCommandEncoder>>> {
     let render_pass_descriptor = MTLRenderPassDescriptor::new();
     // SAFETY: Index zero is within the render pass's color attachment array.
@@ -1297,7 +1436,7 @@ fn new_command_encoder_for_texture(
     };
     color_attachment.setTexture(Some(texture));
     color_attachment.setStoreAction(MTLStoreAction::Store);
-    color_attachment.setLoadAction(MTLLoadAction::Clear);
+    color_attachment.setLoadAction(load);
     color_attachment.setClearColor(clear_color);
 
     let depth_attachment = render_pass_descriptor.depthAttachment();

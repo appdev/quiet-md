@@ -74,7 +74,7 @@ fn copy_tree(from: &Path, to: &Path) -> Result<()> {
     } else {
         crate::vfs::copy(from, to)?;
         // Opened for writing: Windows flushes no file through a read-only handle.
-        crate::vfs::OpenOptions::new().write(true).open(to).and_then(|f| f.sync_all())?;
+        crate::vfs::OpenOptions::new().write(true).open(to).and_then(|f| crate::vfs::sync_all(&f))?;
     }
     Ok(())
 }
@@ -275,13 +275,13 @@ impl Store {
         }
         let _ = die_at(2);
         let _ = crate::vfs::remove_dir(to.moving_dir().join(&token));
-        if let Some(dir) = dest.parent() && let Ok(f) = crate::vfs::File::open(dir) { let _ = f.sync_all(); }
+        if let Some(dir) = dest.parent() && let Ok(f) = crate::vfs::File::open(dir) { let _ = crate::vfs::sync_all(&f); }
         for (k, out) in &written {
             if let Err(e) = write_atomic(&to.path(k), out.as_bytes()) { to.warnings.push(format!("未能更新文档中的链接（{}）：{e}", new_rel[k])); }
         }
         // 数据表's 笔记 cells, paths from the table's file: those of a moved table that leave
         // the moved folder, and those of a table left behind that point into it.
-        #[cfg(not(target_family = "wasm"))]
+        #[cfg(any(not(target_family = "wasm"), feature = "web-library"))]
         for (k, now) in new_rel.iter().filter(|(k, _)| to.index.get(*k).is_some_and(|c| c.folder.is_none() && c.kind == DocKind::Table)) {
             let (was, now_dir) = (parent_rel(&self.index[k].rel).to_string(), parent_rel(now).to_string());
             let r = crate::table::sqlite::rewrite_notes(&to.abs(now), |href| {
@@ -337,7 +337,7 @@ impl Store {
                 Err(e) => self.warnings.push(format!("未能更新文档中的链接（{}）：{e}", self.index[&k].rel)),
             }
         }
-        #[cfg(not(target_family = "wasm"))]
+        #[cfg(any(not(target_family = "wasm"), feature = "web-library"))]
         {
             let tables: Vec<String> = self.index.values().filter(|c| c.folder.is_none() && !c.local() && c.kind == DocKind::Table).map(|c| c.rel.clone()).collect();
             for now in tables {
@@ -488,7 +488,7 @@ mod tests {
         assert!(entry(&mut a, &p1).is_none() && entry(&mut a, &f).is_none() && entry(&mut a, &p2).is_none());
         let e1 = entry(&mut b, &p1).unwrap();
         assert!(e1.meta.pinned && e1.meta.created == created, "the index's fields come along");
-        assert!(entry(&mut b, &p2).unwrap().meta.width == PageWidth::Wide);
+        assert!(entry(&mut b, &p2).unwrap().meta.width == Some(PageWidth::Wide));
         assert_eq!(entry(&mut b, &p2).unwrap().meta.parent.as_deref(), Some(g.as_str()));
         // The picture is the target's own now; the source keeps its copy (other pages may use it).
         assert!(lb.read("项目/甲.xml").contains("src=\".assets/pic.png\""));

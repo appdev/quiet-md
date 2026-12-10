@@ -396,6 +396,85 @@ fragment float4 quad_fragment(QuadFragmentInput input [[stage_in]],
   return color * float4(1.0, 1.0, 1.0, saturate(antialias_threshold - outer_sdf));
 }
 
+// Dual Kawase Downsample (5-tap) & Upsample (8-tap) with wide 1.5px offset for true 20pt+ frosted glass.
+fragment float4 backdrop_kawase_down_fragment(float4 p [[position]], texture2d<float> source [[texture(0)]]) {
+  constexpr sampler sample_linear(coord::normalized, address::clamp_to_edge, filter::linear);
+  float2 src_size = float2(source.get_width(), source.get_height());
+  float2 dst_size = max(ceil(src_size * 0.5), float2(1.));
+  float2 uv = p.xy / dst_size;
+  float2 hp = 1.5 / src_size;
+  float4 sum = source.sample(sample_linear, uv) * 4.0;
+  sum += source.sample(sample_linear, uv + float2(-hp.x, -hp.y));
+  sum += source.sample(sample_linear, uv + float2( hp.x, -hp.y));
+  sum += source.sample(sample_linear, uv + float2(-hp.x,  hp.y));
+  sum += source.sample(sample_linear, uv + float2( hp.x,  hp.y));
+  return sum * 0.125;
+}
+
+fragment float4 backdrop_kawase_up_fragment(float4 p [[position]], texture2d<float> source [[texture(0)]]) {
+  constexpr sampler sample_linear(coord::normalized, address::clamp_to_edge, filter::linear);
+  float2 src_size = float2(source.get_width(), source.get_height());
+  float2 dst_size = max(src_size * 2.0, float2(1.));
+  float2 uv = p.xy / dst_size;
+  float2 hp = 1.5 / src_size;
+  float4 sum = float4(0.);
+  sum += source.sample(sample_linear, uv + float2(-hp.x * 2.0, 0.0));
+  sum += source.sample(sample_linear, uv + float2(-hp.x,  hp.y)) * 2.0;
+  sum += source.sample(sample_linear, uv + float2( 0.0,  hp.y * 2.0));
+  sum += source.sample(sample_linear, uv + float2( hp.x,  hp.y)) * 2.0;
+  sum += source.sample(sample_linear, uv + float2( hp.x * 2.0, 0.0));
+  sum += source.sample(sample_linear, uv + float2( hp.x, -hp.y)) * 2.0;
+  sum += source.sample(sample_linear, uv + float2( 0.0, -hp.y * 2.0));
+  sum += source.sample(sample_linear, uv + float2(-hp.x, -hp.y)) * 2.0;
+  return sum / 12.0;
+}
+
+fragment float4 backdrop_fragment(QuadFragmentInput input [[stage_in]],
+                                  constant Quad *quads [[buffer(QuadInputIndex_Quads)]],
+                                  texture2d<float> source [[texture(0)]],
+                                  texture2d<float> blur_mid [[texture(1)]],
+                                  texture2d<float> blur_far [[texture(2)]]) {
+  constexpr sampler sample_linear(coord::normalized, address::clamp_to_edge, filter::linear);
+  Quad quad = quads[input.quad_id];
+  float2 origin = float2(quad.bounds.origin.x, quad.bounds.origin.y);
+  float2 size = max(float2(quad.bounds.size.width, quad.bounds.size.height), float2(1.));
+  float2 p = input.position.xy;
+  float2 strip = float2(0., max(0., floor(origin.y)));
+  float2 tex_size = max(float2(source.get_width(), source.get_height()), float2(1.));
+  float2 uv = clamp((p - strip) / tex_size, float2(0.), float2(1.));
+
+  float u = clamp((p.y - origin.y) / size.y, 0., 1.);
+  // 上面 solid 那段整块磨砂；往下模糊和洗色一起用 smoothstep 退回清晰，两端导数为零，看不出边
+  float solid = quad.background.colors[1].percentage;
+  // 模糊顶上最强，到顶栏底边减到四成，再在渐隐段里退回清晰：越靠上的字越看不出形
+  float ramp = 1.0 - 0.6 * min(u / max(solid, 1e-3), 1.0);
+  float blur_t = ramp * (1.0 - smoothstep(solid, 1.0, u));
+  float wash_t = 1.0 - smoothstep(solid, 1.0, u);
+  float4 sharp = source.sample(sample_linear, uv);
+  // 模糊图是整行拷下来再缩的，贴着左右边取会把旁边侧栏的颜色晕进来；离边一个模糊半径以内取半径处的值
+  float reach = min(48.0, size.x * 0.5);
+  float2 inner = float2(clamp(p.x, origin.x + reach, origin.x + size.x - reach), p.y);
+  float2 blur_uv = clamp((inner - strip) / tex_size, float2(0.), float2(1.));
+  float4 mid = blur_mid.sample(sample_linear, blur_uv);
+  float4 far = blur_far.sample(sample_linear, blur_uv);
+
+  float4 blurred = blur_t < 0.25
+      ? mix(sharp, mid, blur_t / 0.25)
+      : mix(mid, far, (blur_t - 0.25) / 0.75);
+
+  float4 tint = hsla_to_rgba(quad.background.colors[0].color);
+  float4 frosted = mix(blurred, float4(tint.rgb, 1.), tint.a * wash_t);
+  return mix(sharp, frosted, quad.background.solid.a);
+}
+
+vertex float4 backdrop_present_vertex(uint id [[vertex_id]]) {
+  return float4(float(id & 1u) * 2. - 1., float(id >> 1u) * 2. - 1., 0., 1.);
+}
+
+fragment float4 backdrop_present_fragment(float4 p [[position]], texture2d<float> source [[texture(0)]]) {
+  return source.read(uint2(p.xy));
+}
+
 // Returns the dash velocity of a corner given the dash velocity of the two
 // sides, by returning the slower velocity (larger dashes).
 //

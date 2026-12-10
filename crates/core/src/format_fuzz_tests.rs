@@ -108,7 +108,7 @@ impl Gen<'_> {
                 let k = text_kind(rng);
                 Block::new(k, rich(rng, false))
             }
-            5 => Block::new(BlockKind::Code { lang: rng.pick(LANGS).to_string(), caption: rng.chance(20).then(|| words(rng, 2)), wrap: rng.chance(30), show_code: rng.chance(20) }, rich(rng, true)),
+            5 => Block::new(BlockKind::Code { lang: rng.pick(LANGS).to_string(), caption: rng.chance(20).then(|| words(rng, 2)), wrap: rng.chance(30), show_code: rng.chance(20), raw: rng.chance(10) }, rich(rng, true)),
             6 => Block::new(BlockKind::Divider, RichText::default()),
             7 => Block::new(BlockKind::Image { src_kind: rng.pick(&["src", "href", "path"]).to_string(), src: rng.pick(&["https://x/y.png?a=1&b=2", "/lib/.assets/a b.png", "pics/中 文.jpg"]).to_string(),
                 width: rng.chance(50).then(|| (10 + rng.below(800)) as f32), height: rng.chance(30).then(|| (10 + rng.below(600)) as f32),

@@ -1,7 +1,7 @@
 //! The conflict bar (cloud-sync.md §0.1, §6.5): where both computers changed the same blocks, the
 //! page keeps this computer's and a bar sits over them — 这一段在 <设备> 上也改过 — with 保留这台
 //! 设备的 / 用 <设备> 的 / 都保留, and a fold showing the other side. Nothing is lost by leaving it:
-//! the bar stays until a pick. The pick goes to [`Cloud::resolve`], which applies it to the file
+//! the bar stays until a pick. The pick is applied to the local file
 //! and drops the record; the page then reloads from the file like any outside change.
 //! The other way round, where this computer's blocks were the ones replaced: 这里换成了 <设备> 的修改,
 //! with 知道了 / 恢复我的 / 都保留 and a fold showing this computer's.
@@ -199,27 +199,21 @@ impl Workspace {
         let now = Some((id.clone(), count));
         if self.conflicts_for == now { return }
         self.conflicts_for = now;
-        let records = self.conflict_records(&id, count);
+        let records = self.conflict_records(&id);
         ed.update(cx, |e, cx| e.set_cloud_bars(bars(&records), cx));
     }
 
-    /// `id`'s conflict records: the sync's (when `count` says it has any) and this computer's from
-    /// saves that merged a change made outside.
-    fn conflict_records(&self, id: &str, count: usize) -> Vec<(PathBuf, Conflict)> {
+    /// `id`'s conflict records, including ones from before sync was turned off for a folder.
+    fn conflict_records(&self, id: &str) -> Vec<(PathBuf, Conflict)> {
         let key = self.store.top_of(id);
         let rel = key.as_ref().zip(self.store.file_path(id)).and_then(|(key, file)| {
             let dir = self.store.top_keys_dirs().into_iter().find(|(k, _)| k == key).map(|(_, d)| d)?;
             file.strip_prefix(&dir).ok().map(|r| r.to_string_lossy().replace('\\', "/"))
         });
-        let mut records = match (&key, &rel) { (Some(key), Some(rel)) if count > 0 => Cloud::conflicts(key, rel), _ => vec![] };
-        // A save that merged a change made outside keeps its records in this computer's data, synced or
-        // not (`Store::save_editor_since`, docs/design/agent-safety-net.md).
-        if let (Some(key), Some(rel)) = (&key, &rel) {
-            for r in fdl_core::remote::cloud::conflict::load(&fdl_core::store::local_data_dir(), key, rel) {
-                if !records.iter().any(|(f, _)| *f == r.0) { records.push(r) }
-            }
+        match (&key, &rel) {
+            (Some(key), Some(rel)) => fdl_core::remote::cloud::conflict::load(&fdl_core::store::local_data_dir(), key, rel),
+            _ => vec![],
         }
-        records
     }
 
     /// Every page showing `id` takes its bars afresh: this tab, the tabs and panes behind (a
@@ -227,8 +221,7 @@ impl Workspace {
     pub(crate) fn refresh_conflict_bars(&mut self, id: &str, cx: &mut Context<Self>) {
         self.conflicts_for = None;
         self.sync_conflicts(cx);
-        let count = self.store.top_of(id).as_deref().map_or(0, |k| Cloud::folder(k, cx).map_or(0, |f| f.conflicts));
-        let records = self.conflict_records(id, count);
+        let records = self.conflict_records(id);
         let mut parked = self.parked_editors(id);
         for peer in Self::other_workspaces(cx) {
             parked.extend(peer.read(cx).parked_editors(id));
@@ -242,7 +235,6 @@ impl Workspace {
         if !self.flush(cx) { self.confirm = Some(crate::app::Confirm::SaveFailed); cx.notify(); return }
         // A save's merge with a change made outside settles here, on this computer.
         if self.resolve_local_conflict(&record, keep) { if let Some(id) = self.current.clone() { self.refresh_conflict_bars(&id, cx) } cx.notify(); return }
-        Cloud::resolve(&record, keep, cx);
         self.conflicts_for = None;
         cx.notify();
     }
@@ -257,8 +249,6 @@ impl Workspace {
         let Some(key) = record.ancestors().nth(3).and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()) else { return false };
         let Some(dir) = self.store.top_keys_dirs().into_iter().find(|(k, _)| *k == key).map(|(_, d)| d) else { return false };
         let Ok(c) = std::fs::read(record).map_err(anyhow::Error::from).and_then(|b| Ok(serde_json::from_slice::<Conflict>(&b)?)) else { return false };
-        // the sync's and Feishu's own records may sit in the same data: those go to their runtime
-        if !c.outside { return false }
         let pick = match keep { Keep::Mine => Pick::Mine, Keep::Theirs => Pick::Theirs, Keep::Both => Pick::Both };
         use fdl_core::remote::engine::Folder;
         let folder = fdl_core::remote::engine::Dir(dir);

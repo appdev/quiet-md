@@ -4,11 +4,11 @@ an agent's write (the CLI as Claude Code) brings up 「用 Git 记录这个文�
 history; two agents write more; a page typed into while Claude Code changes the same paragraph
 merges on save with a conflict bar; 设置 › 改动记录 lists the rounds, and 撤回这次改动 (shown on the row picked) on the newest takes Claude Code's sentence back out. The outside writes are made by
 this script when the window reaches each shot. Needs a build with `--features devtools` and the
-`quiet` CLI beside it. Shots stay in the printed folder (`HISTORY_SHOTS` names it)."""
+`qingyu` CLI beside it. Shots stay in the printed folder (`HISTORY_SHOTS` names it)."""
 import os, subprocess, sys, tempfile, threading, time
 
 repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-quiet = os.path.join(repo, 'target', 'release', 'quiet')
+qingyu = os.path.join(repo, 'target', 'release', 'qingyu')
 work = os.environ.get('HISTORY_SHOTS') or tempfile.mkdtemp(prefix='quiet-history-')
 src = os.path.join(work, 'src', 'Notes')
 os.makedirs(src, exist_ok=True)
@@ -18,8 +18,8 @@ def cli(home, agent, *args):
     env = {k: v for k, v in os.environ.items() if not k.startswith(('CLAUDE', 'CODEX', 'CURSOR', 'GEMINI', 'QUIET_'))}
     env['QUIET_MD_HOME'] = home
     env.update({'claude': {'CLAUDECODE': '1'}, 'codex': {'CODEX_SANDBOX': 'seatbelt'}}[agent])
-    r = subprocess.run([quiet, *args], env=env, capture_output=True, text=True)
-    print('$ quiet', *args, '→', r.returncode, (r.stdout + r.stderr).strip()[:300])
+    r = subprocess.run([qingyu, *args], env=env, capture_output=True, text=True)
+    print('$ qingyu', *args, '→', r.returncode, (r.stdout + r.stderr).strip()[:300])
 
 # Claude Code writes in a folder nobody answered for: the app asks.
 cli(src, 'claude', 'new', '周报', '--md', '本周完成了同步引擎的重写。\n\n下周计划：发布 0.3。')

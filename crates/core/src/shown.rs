@@ -11,9 +11,11 @@ use crate::store::DocKind;
 use std::path::Path;
 
 /// The files a folder lists, by extension in any case: their kind, and whether Markdown.
-pub const LIBRARY_FILES: [(&str, DocKind, bool); 6] = [
+pub const LIBRARY_FILES: [(&str, DocKind, bool); 7] = [
     ("xml", DocKind::Doc, false),
     ("md", DocKind::Doc, true), ("markdown", DocKind::Doc, true), ("mdown", DocKind::Doc, true),
+    // MDX (Mintlify, Docusaurus, Nextra docs): Markdown whose JSX and `import` lines are kept as they are.
+    ("mdx", DocKind::Doc, true),
     ("excalidraw", DocKind::Board, false),
     ("sqlite", DocKind::Table, false),
 ];
@@ -201,7 +203,7 @@ pub fn ours(path: &Path, kind: DocKind, markdown: bool) -> bool {
             while n < head.len() { match f.read(&mut head[n..]) { Ok(0) | Err(_) => break, Ok(k) => n += k } }
             docxml_head(&head[..n])
         }
-        #[cfg(not(target_family = "wasm"))]
+        #[cfg(any(not(target_family = "wasm"), feature = "web-library"))]
         DocKind::Table => crate::table::sqlite::is_table_file(path),
         _ => true,
     }

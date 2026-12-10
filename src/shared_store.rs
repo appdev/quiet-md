@@ -83,7 +83,7 @@ pub fn no_folder() -> anyhow::Error { anyhow::anyhow!("{}", crate::settings::tr(
 
 impl gpui::Global for SharedStore {}
 impl SharedStore {
-    pub fn open() -> Self { Self::with_top_folders(TopFolders::load()) }
+    pub fn open() -> Self { Self::with_top_folders(if crate::local_folders::single_workspace() { TopFolders::load_workspace() } else { TopFolders::load() }) }
     pub fn with_top_folders(tops: TopFolders) -> Self {
         let s = Self(Rc::new(RefCell::new(Shared { tops, active: None, entries: vec![], entries_gen: 0, rows: None, trash: vec![], place_by_hand: true, loading: false, listed_meanwhile: false, relisting: false, moved: vec![] })), Arc::new(AtomicBool::new(false)));
         if let Some(r) = s.0.borrow().tops.first() { Store::set_active_dir(&r.path); }
@@ -109,6 +109,24 @@ impl SharedStore {
     /// Whether `dir` may be added as a top-level folder (`TopFolders::check`); nothing changes.
     pub fn check_folder(&self, dir: &Path) -> std::result::Result<PathBuf, AddError> { self.0.borrow().tops.check(dir) }
     pub fn add_folder(&self, dir: &Path) -> std::result::Result<String, AddError> { let r = self.0.borrow_mut().tops.add(dir); self.folders_changed(); r }
+    pub(crate) fn workspace_busy(&self) -> bool {
+        let sh = self.0.borrow();
+        sh.loading || sh.relisting || self.file_task_busy()
+    }
+    pub(crate) fn switch_workspace(&self, dir: &Path) -> std::result::Result<(), AddError> {
+        let mut sh = self.0.borrow_mut();
+        let key = sh.tops.switch_workspace(dir)?;
+        sh.active = Some(key);
+        sh.entries.clear();
+        sh.entries_gen += 1;
+        sh.rows = None;
+        sh.trash.clear();
+        sh.moved.clear();
+        if let Some(folder) = sh.tops.first() { Store::set_active_dir(&folder.path); }
+        drop(sh);
+        self.folders_changed();
+        Ok(())
+    }
     pub fn remove_folder(&self, key: &str) -> Result<()> {
         let mut sh = self.0.borrow_mut();
         if let Some(s) = sh.tops.store(key) { let _ = s.flush_view_state(); }
@@ -180,6 +198,7 @@ impl SharedStore {
     /// 重命名 a top-level folder: its folder on disk (2.11). Ids and the key stay.
     pub fn rename_folder_top(&self, key: &str, name: &str) -> std::result::Result<PathBuf, RenameError> {
         let mut sh = self.0.borrow_mut();
+        if let Some(r) = sh.tops.folder(key) { crate::disk_watch::let_go(&r.path); }
         let r = sh.tops.rename(key, name);
         // Writing `folders.json` points `active_dir` at the first top-level folder; the one in front stays in front.
         let front = sh.active.clone().and_then(|k| sh.tops.folder(&k).filter(|r| r.store.is_some()).map(|r| r.path.clone())).or_else(|| sh.tops.first().map(|r| r.path.clone()));
@@ -411,7 +430,7 @@ impl SharedStore {
         // a top-level folder gone from the disk has no row (`check_presence`)
         for (i, (key, name, _, _)) in self.shown_tops().into_iter().enumerate() {
             let meta = Meta { folder: Some(name.clone()), top_order: Some(i as u64 + 1), ..Default::default() };
-            entries.push(Entry { id: top_row(&key), meta, title: name, icon: None, body: Default::default(), reminders: vec![], links: vec![], note: None, top: key });
+            entries.push(Entry { id: top_row(&key), meta, title: name, icon: None, body: Default::default(), reminders: vec![], links: vec![], note: None, top: key, tags: vec![], aliases: vec![] });
         }
         entries
     }
@@ -528,6 +547,25 @@ impl SharedStore {
     /// 版本历史's snapshots kept per document: the top-level folder in front's (文件夹级, 2.1).
     pub fn history_limit(&self) -> u32 { self.put(None, |s, _| Ok(s.settings().history_limit())).unwrap_or_else(|_| fdl_core::versions::default_history_limit()) }
     pub fn set_history_limit(&self, n: u32) -> Result<()> { self.put(None, |s, _| { let mut v = s.settings(); v.set_history_limit(n); s.save_settings(&v) }) }
+    /// 保存本机历史版本 (#611): the top-level folder in front's; set on every one, as the switch is one.
+    pub fn keeps_history(&self) -> bool { self.put(None, |s, _| Ok(s.settings().keeps_history())).unwrap_or(true) }
+    pub fn set_keeps_history(&self, on: bool) -> Result<()> {
+        let mut out = Ok(());
+        self.each(|s| { let mut v = s.settings(); v.set_keeps_history(on); if let Err(e) = s.save_settings(&v) { out = Err(e) } });
+        out
+    }
+    /// 本机历史版本's files and bytes, every open top-level folder's.
+    pub fn history_usage(&self) -> (usize, u64) {
+        let (mut n, mut b) = (0, 0);
+        self.each(|s| { let (x, y) = s.history_usage(); n += x; b += y; });
+        (n, b)
+    }
+    /// 清除本机历史版本 in every open top-level folder.
+    pub fn clear_history(&self) -> Result<()> {
+        let mut out = Ok(());
+        self.each(|s| if let Err(e) = s.clear_history() { out = Err(e) });
+        out
+    }
     /// 回收站's 自动删除 days: the top-level folder in front's; set on every one, as the 回收站 shows them all.
     pub fn trash_days(&self) -> u64 { self.put(None, |s, _| Ok(s.settings().trash_days())).unwrap_or(fdl_core::store::TRASH_DAYS) }
     pub fn set_trash_days(&self, n: u64) -> Result<()> {
@@ -666,17 +704,17 @@ impl SharedStore {
     /// A top-level folder's own row is a folder, never a 正文: it takes no child page this way.
     pub fn can_have_children(&self, id: &str) -> bool { top_of_row(id).is_none() && self.on(id, |s| s.can_have_children(id)).unwrap_or(false) }
     pub fn create_board_in(&mut self, title: &str, board: &crate::whiteboard::Board, parent: Option<&str>) -> Result<String> { self.put(parent, |s, parent| s.create_board_in(title, board, parent)) }
-    #[cfg(not(target_family = "wasm"))]
+    #[cfg(any(not(target_family = "wasm"), feature = "web-library"))]
     pub fn create_table_in(&mut self, title: &str, base: &crate::table::Base, parent: Option<&str>) -> Result<String> { self.put(parent, |s, parent| s.create_table_in(title, base, parent)) }
-    #[cfg(target_family = "wasm")]
+    #[cfg(all(target_family = "wasm", not(feature = "web-library")))]
     pub fn create_table_in(&mut self, _title: &str, _base: &crate::table::Base, _parent: Option<&str>) -> Result<String> { anyhow::bail!("unsupported") }
-    #[cfg(not(target_family = "wasm"))]
+    #[cfg(any(not(target_family = "wasm"), feature = "web-library"))]
     pub fn copy_table_version(&mut self, src: &str, name: &str, title: &str) -> Result<String> { self.on_res(src, |s| s.copy_table_version(src, name, title)) }
-    #[cfg(target_family = "wasm")]
+    #[cfg(all(target_family = "wasm", not(feature = "web-library")))]
     pub fn copy_table_version(&mut self, _src: &str, _name: &str, _title: &str) -> Result<String> { anyhow::bail!("unsupported") }
-    #[cfg(not(target_family = "wasm"))]
+    #[cfg(any(not(target_family = "wasm"), feature = "web-library"))]
     pub fn snapshot_table(&self, id: &str, force: bool) -> Result<bool> { self.on_res(id, |s| s.snapshot_table(id, force)) }
-    #[cfg(target_family = "wasm")]
+    #[cfg(all(target_family = "wasm", not(feature = "web-library")))]
     pub fn snapshot_table(&self, _id: &str, _force: bool) -> Result<bool> { Ok(false) }
     /// A Markdown file opened where it is: in the top-level folder holding it, else with the
     /// library already keeping it, else kept with the active top-level folder's 本机文件; with
@@ -692,6 +730,8 @@ impl SharedStore {
         match id { Some(id) => self.on(id, |s| s.folder_dir(Some(id))).flatten(), None => self.active_top().and_then(|k| self.top_path(&k)) }
     }
     pub fn file_path(&self, id: &str) -> Option<PathBuf> { self.on(id, |s| s.file_path(id)).flatten() }
+    #[cfg(not(target_family = "wasm"))]
+    pub(crate) fn share_library_id(&self, id: &str) -> Option<String> { self.on(id, |s| s.library_id()).filter(|s| !s.is_empty()) }
     /// Every open top-level folder by key, for the 2 s look.
     /// How many writes top-level folder `key`'s library made (`Store::writes`): moved since a look,
     /// the app wrote there meanwhile (`disk_poll`).

@@ -1,0 +1,86 @@
+offscreen-text-session
+
+OffscreenSession holds one WindowTextSystem for every offscreen pass of an
+export. Each tile lays the whole element out again; with the session's line
+layout cache the lines the first pass shaped are reused (finish_frame between
+passes keeps what the previous pass used), so a long note is shaped once, not
+once per tile. measure_offscreen_element and render_element_offscreen take the
+session. Profiled on a 109000pt note: CoreText shaping was 69% of each tile's
+main-thread time.
+
+diff --git a/crates/gpui/src/window.rs b/crates/gpui/src/window.rs
+index 02022e61f386031478e8de859553947b20243aae..9172fec79160842de094e0f87a3fa2246d584cc1 100644
+--- a/crates/gpui/src/window.rs
++++ b/crates/gpui/src/window.rs
+@@ -1225,6 +1225,20 @@ enum InputModality {
+     Touch,
+ }
+ 
++/// Text layouts shared by the offscreen passes of one export. Every tile
++/// lays out the whole element again; with a session the lines the first pass
++/// shaped are found in its cache instead of being shaped once per tile.
++/// Drop it when the export ends, which frees the cache.
++#[derive(Clone)]
++pub struct OffscreenSession(Rc<WindowTextSystem>);
++
++impl OffscreenSession {
++    /// A session with an empty layout cache.
++    pub fn new(cx: &App) -> Self {
++        Self(Rc::new(WindowTextSystem::new(cx.text_system().clone())))
++    }
++}
++
+ /// The outcome of one offscreen render pass.
+ pub enum OffscreenImage {
+     /// Pixels rendered without presenting a frame.
+@@ -3257,12 +3271,13 @@ impl Window {
+     /// If dependencies are pending, wait for their signals before measuring again.
+     pub fn measure_offscreen_element(
+         &mut self,
++        session: &OffscreenSession,
+         viewport: Size<Pixels>,
+         scale: f32,
+         cx: &mut App,
+         build: impl FnOnce(&mut Self, &mut App) -> AnyElement,
+     ) -> (Size<Pixels>, Vec<oneshot::Receiver<()>>) {
+-        self.with_offscreen_frame(viewport, scale, cx, |window, cx| {
++        self.with_offscreen_frame(session, viewport, scale, cx, |window, cx| {
+             build(window, cx).layout_as_root(
+                 size(AvailableSpace::Definite(viewport.width), AvailableSpace::MaxContent),
+                 window,
+@@ -3275,6 +3290,7 @@ impl Window {
+     /// Call between frames. Keep the viewport and scale constant across tiles.
+     pub fn render_element_offscreen(
+         &mut self,
++        session: &OffscreenSession,
+         viewport: Size<Pixels>,
+         tile: Bounds<Pixels>,
+         scale: f32,
+@@ -3283,7 +3299,7 @@ impl Window {
+     ) -> anyhow::Result<OffscreenImage> {
+         let physical_size = tile.size.to_device_pixels(scale);
+         anyhow::ensure!(physical_size.width.0 > 0 && physical_size.height.0 > 0, "empty offscreen tile");
+-        let (image, waits) = self.with_offscreen_frame(viewport, scale, cx, |window, cx| -> anyhow::Result<_> {
++        let (image, waits) = self.with_offscreen_frame(session, viewport, scale, cx, |window, cx| -> anyhow::Result<_> {
+             let mut element = build(window, cx);
+             let mask = Some(ContentMask { bounds: Bounds::new(Point::default(), tile.size) });
+             window.with_content_mask(mask, |window| {
+@@ -3322,6 +3338,7 @@ impl Window {
+ 
+     fn with_offscreen_frame<R>(
+         &mut self,
++        session: &OffscreenSession,
+         viewport: Size<Pixels>,
+         scale: f32,
+         cx: &mut App,
+@@ -3333,7 +3350,9 @@ impl Window {
+         let rendered = mem::replace(&mut self.rendered_frame, new_frame());
+         let next = mem::replace(&mut self.next_frame, new_frame());
+         let layout = self.layout_engine.replace(TaffyLayoutEngine::new());
+-        let text = mem::replace(&mut self.text_system, Rc::new(WindowTextSystem::new(cx.text_system().clone())));
++        // Lines laid out in the session's previous pass stay cached for this one.
++        session.0.finish_frame();
++        let text = mem::replace(&mut self.text_system, session.0.clone());
+         let viewport = mem::replace(&mut self.viewport_size, viewport);
+         let scale = mem::replace(&mut self.scale_factor, scale);
+         let hit_test = mem::take(&mut self.mouse_hit_test);

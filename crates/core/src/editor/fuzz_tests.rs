@@ -4,6 +4,7 @@
 //! Deterministic: a failure prints its seed and step for replay.
 
 use super::core::*;
+use super::json::JsonFormat;
 use super::table_ops::{CellSel, CellSelKind};
 use crate::docxml::{parse, serialize};
 use crate::model::*;
@@ -39,6 +40,8 @@ b</code></pre></td></tr></tbody></table>
 <sub-page-list/>
 <datatable src=".assets/3f2a.sqlite" table="任务" view="表格" height="420"/>
 <okr id="1"><p>未知</p></okr>
+<p>{ "z": [</p>
+<p>1, 2] }</p>
 <p></p>
 "#;
 
@@ -111,14 +114,14 @@ fn random_selection(c: &mut Core, rng: &mut Rng) {
 fn random_kind(rng: &mut Rng) -> BlockKind {
     match rng.below(9) {
         7 => BlockKind::Callout { emoji: "💡".into(), bg: Some(ColorName("light-orange".into())), border: Some(ColorName("orange".into())), text_color: None, md: None },
-        8 => BlockKind::Code { lang: "mermaid".into(), caption: None, wrap: true, show_code: false },
+        8 => BlockKind::Code { lang: "mermaid".into(), caption: None, wrap: true, show_code: false, raw: false },
         0 => BlockKind::Text,
         1 => BlockKind::Heading { level: 1 + rng.below(9) as u8, seq_auto: false },
         2 => BlockKind::Bullet,
         3 => BlockKind::Ordered { seq: None },
         4 => BlockKind::Todo { done: false },
         5 => BlockKind::Quote,
-        _ => BlockKind::Code { lang: "plaintext".into(), caption: None, wrap: false, show_code: false },
+        _ => BlockKind::Code { lang: "plaintext".into(), caption: None, wrap: false, show_code: false, raw: false },
     }
 }
 
@@ -149,7 +152,7 @@ fn step(c: &mut Core, rng: &mut Rng, vim: &mut super::vim::VimState, base: &mut 
     }
     let us = c.units();
     let any = |rng: &mut Rng| rng.pick(&us).id;
-    match rng.below(33) {
+    match rng.below(34) {
         0..=2 => {
             let s = *rng.pick(TEXTS);
             c.insert_text(s);
@@ -206,6 +209,15 @@ fn step(c: &mut Core, rng: &mut Rng, vim: &mut super::vim::VimState, base: &mut 
                 c.delete_selected_blocks();
                 return "select_all+delete_selected_blocks".into();
             }
+            if c.in_block_mode() && rng.chance(50) {
+                // a paste over the selected blocks (#632)
+                let s = *rng.pick(MARKDOWN);
+                c.begin_group();
+                c.paste_over_block_sel();
+                c.paste_markdown(s);
+                c.end_group();
+                return format!("select_all+paste_over_block_sel({s:?})");
+            }
             "select_all".into()
         }
         13 => {
@@ -260,6 +272,15 @@ fn step(c: &mut Core, rng: &mut Rng, vim: &mut super::vim::VimState, base: &mut 
         20 if rng.chance(20) => board_step(c, rng),
         20 => table_step(c, rng),
         21 => object_step(c, rng),
+        26 if rng.chance(30) => {
+            // Dropped pictures beside one (a new row, or more columns in one).
+            let target = any(rng);
+            let before = rng.chance(50);
+            let n = 1 + rng.below(3);
+            let pics = parse(&format!("<title></title>{}", "<img src=\"dropped.png\"/>".repeat(n))).unwrap().blocks;
+            c.insert_images_beside(pics, target, before);
+            format!("insert_images_beside({n}, {target:?}, {before})")
+        }
         26 => {
             let (image, target) = (any(rng), any(rng));
             let before = rng.chance(50);
@@ -348,6 +369,18 @@ fn step(c: &mut Core, rng: &mut Rng, vim: &mut super::vim::VimState, base: &mut 
             } else { let mut d = c.doc.clone(); d.blocks.push(crate::model::Block::text(rng.pick(TEXTS))); d };
             c.take_revision(next);
             "take_revision".into()
+        }
+        33 => {
+            // Sometimes select the seed's entire JSON value so the fuzzer
+            // reaches the cross-paragraph edit as well as rejecting other ranges.
+            if rng.chance(70) && let Some(pair) = c.doc.blocks.windows(2).find(|p| p[0].text.text == "{ \"z\": [" && p[1].text.text == "1, 2] }") {
+                let start = Pos::new(pair[0].id, 0);
+                let end = Pos::new(pair[1].id, pair[1].text.len());
+                c.cell_sel = None;
+                c.sel = Selection { anchor: end, head: start };
+            }
+            let format = *rng.pick(&[JsonFormat::Pretty, JsonFormat::Compact]);
+            format!("format_json_selection({format:?}) = {:?}", c.format_json_selection(format))
         }
         _ => {
             c.trailing_line();
@@ -707,13 +740,15 @@ fn more_step(c: &mut Core, rng: &mut Rng, base: &mut Core) -> String {
             let cs = visible(c, |b| matches!(b.kind, BlockKind::Code { .. }));
             let Some(&id) = cs.get(rng.below(cs.len().max(1))) else { return "code props(none)".into() };
             c.checkpoint(EditKind::Other);
-            let which = rng.below(4);
-            if let Some(BlockKind::Code { lang, caption, wrap, show_code }) = c.block_mut(id).map(|b| &mut b.kind) {
+            let which = rng.below(5);
+            if let Some(BlockKind::Code { lang, caption, wrap, show_code, raw }) = c.block_mut(id).map(|b| &mut b.kind) {
                 match which {
                     0 => *lang = ["mermaid", "rust", "plaintext", "cpp"][(*wrap as usize + lang.len()) % 4].into(),
                     1 => *caption = Some("名 & <x>".into()),
                     2 => *wrap = !*wrap,
-                    _ => *show_code = !*show_code,
+                    3 => *show_code = !*show_code,
+                    // A Markdown file's HTML block, written back as it is.
+                    _ => *raw = !*raw,
                 }
             }
             format!("code props({id:?}, {which})")
@@ -982,7 +1017,14 @@ fn comment_step(c: &mut Core, rng: &mut Rng) -> String {
             c.solve_comment(&id, (!solved).then_some("fuzz"));
             format!("solve_comment({id}, {})", !solved)
         }
-        5 => { let id = rng.pick(&ids).clone(); c.delete_comment(&id); format!("delete_comment({id})") }
+        5 => {
+            let id = rng.pick(&ids).clone();
+            let kept = c.comment_snapshot(&id);
+            c.delete_comment(&id);
+            // 撤销 now and then: the thread back where it was
+            if rng.below(2) == 0 && let Some(k) = kept { c.restore_comment(k); return format!("delete_comment({id}) + restore_comment") }
+            format!("delete_comment({id})")
+        }
         6 => {
             let t = rng.pick(&c.doc.comments).clone();
             let r = rng.pick(&t.replies).id.clone();
@@ -1119,7 +1161,42 @@ fn table_step(c: &mut Core, rng: &mut Rng) -> String {
         }
     }
     c.select_cells(s);
-    let what = match rng.below(16) {
+    let what = match rng.below(18) {
+        16 => {
+            // an inline equation in a cell, by each of the page's ways: `$…$` typed, inserted, the cell's words turned
+            c.caret_in_cell(table, rng.below(nr), rng.below(nc));
+            match rng.below(3) {
+                0 => {
+                    for ch in ["$", "a", "^", "2", "$"] {
+                        c.insert_text(ch);
+                        c.markdown_inline_shortcut();
+                    }
+                    "cell_equation_typed"
+                }
+                1 => {
+                    c.insert_equation(rng.pick(&["x^2", "\\frac{1}{2}", ""]));
+                    "cell_equation_inserted"
+                }
+                _ => {
+                    let h = c.sel.head;
+                    let n = c.text_of(h.block).map_or(0, |t| t.text.len());
+                    if n == 0 { c.insert_text("a+b"); }
+                    let n = c.text_of(h.block).map_or(0, |t| t.text.len());
+                    c.sel = Selection { anchor: Pos::new(h.block, 0), head: Pos::new(h.block, n) };
+                    c.selection_to_equation();
+                    "cell_equation_turned"
+                }
+            }
+        }
+        17 => {
+            // A row or column picked up by its grip (it and the lines selected with it) and dropped at a boundary.
+            let cols = rng.chance(50);
+            let (i, j) = (rng.below(if cols { nc } else { nr }), rng.below(if cols { nc } else { nr }));
+            let (anchor, head) = if cols { ((0, i), (0, j)) } else { ((i, 0), (j, 0)) };
+            c.select_cells(CellSel { table, anchor, head, kind: if cols { CellSelKind::Cols } else { CellSelKind::Rows } });
+            c.table_move_selected(rng.below(if cols { nc } else { nr } + 1));
+            "grip_move"
+        }
         15 => {
             // 自动换行 for some columns
             let (a, b) = (rng.below(nc), rng.below(nc + 2));

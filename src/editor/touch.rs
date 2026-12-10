@@ -484,7 +484,9 @@ impl Editor {
         let list = match &blocks { Some(_) => block_items(self.read_only), None => items(self.read_only, caret) };
         let mut tb = Toolbar::new("touch-menu").on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
         for &it in list {
-            tb = tb.child(Button::ghost(("touch-menu", it as usize)).sized(ButtonSize::Sm).label(it.label()).on_mouse_down(
+            let id = ("touch-menu", it as usize);
+            let button = if it == Item::Delete { Button::destructive(id) } else { Button::ghost(id) };
+            tb = tb.child(button.sized(ButtonSize::Sm).label(it.label()).on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |e: &mut Editor, _: &MouseDownEvent, window, cx| {
                     cx.stop_propagation();

@@ -75,6 +75,8 @@
     B --&gt;|是| C[结束]</code></pre>
 <pre lang="mermaid" view="code"><code>sequenceDiagram
     A-&gt;&gt;B: 你好</code></pre>
+<pre lang="html" md-raw="true"><code>&lt;details&gt;
+&lt;summary&gt;更多&lt;/summary&gt;</code></pre>
 <hr/>
 <hr comment-ids="cdivider00001"/>
 <callout emoji="💡" background-color="light-orange" border-color="orange">
@@ -109,6 +111,14 @@
 </table>
 <img href="https://x/y.png" width="300" caption="图" align="center"/>
 <img path=".assets/a.png" align="left" comment-ids="cimage0000001 cimage0000002"/>
+<grid>
+  <column width-ratio="0.5">
+    <img path=".assets/row-1.png" width="240" align="left"/>
+  </column>
+  <column width-ratio="0.5">
+    <img path=".assets/row-2.png" caption="并排" align="left"/>
+  </column>
+</grid>
 <whiteboard type="excalidraw" height="360">{"elements":[
 {"id":"r1","type":"rectangle","x":0,"y":0,"strokeColor":"#1e1e1e","backgroundColor":"#a5d8ff","fillStyle":"solid","strokeWidth":2,"strokeStyle":"solid","roundness":{"type":3},"roughness":0,"opacity":100,"width":160,"height":80,"angle":0,"seed":1,"version":2,"versionNonce":1,"index":"a0","isDeleted":false,"groupIds":[],"frameId":null,"boundElements":[{"id":"t1","type":"text"}],"updated":1,"created":null,"link":null,"locked":false},
 {"id":"t1","type":"text","x":40,"y":27.5,"strokeColor":"#1e1e1e","backgroundColor":"transparent","fillStyle":"solid","strokeWidth":2,"strokeStyle":"solid","roundness":null,"roughness":0,"opacity":100,"width":80,"height":25,"angle":0,"seed":2,"version":2,"versionNonce":2,"index":"a1","isDeleted":false,"groupIds":[],"frameId":null,"boundElements":[],"updated":1,"created":null,"link":null,"locked":false,"fontSize":20,"fontFamily":5,"baseFontSize":null,"text":"画板 &lt;&amp;&gt;","textAlign":"center","verticalAlign":"middle","containerId":"r1","originalText":"画板 &lt;&amp;&gt;","autoResize":true,"lineHeight":1.25,"labelPosition":null},

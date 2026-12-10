@@ -22,7 +22,7 @@ impl Session {
             Ok(n) if n >= 1 && n <= list.len() && s.len() < 6 => list.get(n - 1).cloned(),
             _ => list.iter().find(|v| v.name == s || v.label.as_deref() == Some(s)).cloned(),
         };
-        hit.ok_or_else(|| fail("not_found", format!("no version {spec:?} ({} kept)", list.len())).hint("`quiet history DOC` lists them; 1 is the newest"))
+        hit.ok_or_else(|| fail("not_found", format!("no version {spec:?} ({} kept)", list.len())).hint("`qingyu history DOC` lists them; 1 is the newest"))
     }
 
     /// Versions of a document, newest first; with `version`, what changed from it to now.
@@ -90,7 +90,7 @@ impl Session {
         let hits = if hits.is_empty() { list.iter().filter(|(_, t)| t.title.to_lowercase().contains(&spec.to_lowercase())).collect() } else { hits };
         match hits.as_slice() {
             [(k, t)] => Ok((k.clone(), t.clone())),
-            [] => Err(fail("not_found", format!("nothing called {spec:?} in the trash")).hint("`quiet trash` lists it")),
+            [] => Err(fail("not_found", format!("nothing called {spec:?} in the trash")).hint("`qingyu trash` lists it")),
             many => Err(fail("ambiguous", format!("{} items match {spec:?}: {}", many.len(), many.iter().map(|(k, t)| format!("{} ({}, in {})", t.title, t.id, self.top_name(k))).collect::<Vec<_>>().join(", "))).hint("pass the id")),
         }
     }
@@ -109,7 +109,7 @@ impl Session {
     /// Settings › 文档库, per top-level folder: 自动删除 days of the 回收站 (the app sets them on
     /// every top-level folder at once) and 版本历史's versions kept per document. Read, or set at commit.
     pub(crate) fn settings(&mut self, a: &Value) -> R<Value> {
-        let only = match arg(a, "folder") { Some(f) => match self.landing(Some(f))? { (k, None) => Some(k), _ => return Err(fail("usage", "settings belong to a top-level folder")).map_err(|f| f.hint("--in one of the folders `quiet ls` lists")) }, None => None };
+        let only = match arg(a, "folder") { Some(f) => match self.landing(Some(f))? { (k, None) => Some(k), _ => return Err(fail("usage", "settings belong to a top-level folder")).map_err(|f| f.hint("--in one of the folders `qingyu ls` lists")) }, None => None };
         let days = a.get("trash_days").and_then(Value::as_u64);
         let keep = a.get("history_limit").and_then(Value::as_u64);
         if let Some(d) = days && !(1..=fdl_core::store::TRASH_DAYS).contains(&d) { return Err(fail("bad_args", format!("trash days: 1 to {}", fdl_core::store::TRASH_DAYS))); }
@@ -162,7 +162,7 @@ impl Session {
     pub(crate) fn assets_clean(&mut self, a: &Value) -> R<Value> {
         let unused = self.unused_assets()?;
         let want: Option<Vec<&str>> = match a.get("names") { Some(Value::Array(l)) => Some(l.iter().filter_map(Value::as_str).collect()), _ => None };
-        if let Some(w) = &want && let Some(n) = w.iter().find(|n| !unused.iter().any(|(_, x, _)| x == **n)) { return Err(fail("not_found", format!("{n:?} is not an unused asset")).hint("`quiet check` lists the unused ones")); }
+        if let Some(w) = &want && let Some(n) = w.iter().find(|n| !unused.iter().any(|(_, x, _)| x == **n)) { return Err(fail("not_found", format!("{n:?} is not an unused asset")).hint("`qingyu check` lists the unused ones")); }
         let mut out = vec![];
         let mut by_top: Vec<(String, Vec<String>)> = vec![];
         for (k, name, size) in unused.into_iter().filter(|(_, n, _)| want.as_ref().is_none_or(|w| w.contains(&n.as_str()))) {
@@ -175,7 +175,7 @@ impl Session {
 
     /// A file from outside the library, brought in when the command ends.
     pub(crate) fn import(&mut self, a: &Value) -> R<Value> {
-        if self.sandbox { return Err(fail("sandbox", "a script cannot read files outside the library").hint("run `quiet import FILE` from the shell")); }
+        if self.sandbox { return Err(fail("sandbox", "a script cannot read files outside the library").hint("run `qingyu import FILE` from the shell")); }
         let path = std::path::absolute(need(a, "path")?).map_err(|e| fail("bad_args", e.to_string()))?;
         if !path.exists() { return Err(fail("not_found", format!("no file or folder {}", path.display()))); }
         // A 思源笔记 workspace, notebook or `.sy.zip`; a folder of notes (Obsidian, Typora, …); one file.
@@ -189,7 +189,7 @@ impl Session {
     }
 }
 
-/// What `quiet import` brings in at commit: a file, a folder of notes as a folder (its
+/// What `qingyu import` brings in at commit: a file, a folder of notes as a folder (its
 /// sub-folders kept, each file's times kept), or 思源笔记 through `fdl_core::siyuan`.
 /// The new item's id and what to report besides.
 pub(crate) fn import_any(store: &mut Store, top: &Path, path: &Path, parent: Option<&str>) -> R<(String, Value)> {
@@ -291,35 +291,40 @@ fn keep_times(store: &mut Store, id: &str, src: &Path) {
 }
 
 impl Session {
-    /// `quiet guide import`: this build's 开始指南 as a new folder (numbered when the name is
+    /// `qingyu guide import`: this build's 开始指南 as a new folder (numbered when the name is
     /// taken) at the top of the top-level folder `--in` names, else the one Quiet first put
     /// them in (the default library), else the first; in `--lang zh|en`, else Quiet's language.
     pub(crate) fn guide_import(&mut self, a: &Value) -> R<Value> {
         let top = match arg(a, "folder") {
             Some(spec) => match self.landing(Some(spec))? {
                 (top, None) => top,
-                _ => return Err(fail("usage", "the guide goes to the top of a top-level folder")).map_err(|f| f.hint("pass one of the folders `quiet ls` lists, e.g. --in \"Quiet Notes\"")),
+                _ => return Err(fail("usage", "the guide goes to the top of a top-level folder")).map_err(|f| f.hint("pass one of the folders `qingyu ls` lists, e.g. --in \"Quiet Notes\"")),
             },
             None => { let home = Store::legacy_dir(); match self.tops.folders.iter().find(|r| r.store.is_some() && r.path == home) { Some(r) => r.key.clone(), None => self.landing(None)?.0 } }
         };
-        let chinese = match arg(a, "lang") {
-            Some("zh") => true,
-            Some("en") => false,
-            Some(l) => return Err(fail("usage", format!("no guide in {l:?}")).hint("--lang zh or --lang en")),
-            None => app_language_is_chinese(),
+        use fdl_core::guides::Language;
+        let language = match arg(a, "lang") {
+            Some(l) => Language::from_code(l).ok_or_else(|| fail("usage", format!("no guide in {l:?}")).hint("--lang en, zh or zh-TW"))?,
+            None => app_guide_language(),
         };
-        let name = fdl_core::guides::folder_name(chinese);
-        self.pending.push(Pending::ImportGuides { top: top.clone(), chinese });
-        Ok(json!({ "path": self.full_path(&top, name), "guide": if chinese { "zh" } else { "en" } }))
+        self.pending.push(Pending::ImportGuides { top: top.clone(), language });
+        Ok(json!({ "path": self.full_path(&top, language.folder_name()), "guide": language.code() }))
     }
 }
 
-/// Quiet's interface language is 简体中文 (its preferences, as the app reads them):
-/// the guide it would import is the Chinese one.
 fn app_language_is_chinese() -> bool {
+    app_guide_language() == fdl_core::guides::Language::Zh
+}
+
+fn app_guide_language() -> fdl_core::guides::Language {
+    use fdl_core::guides::Language;
     let prefs = [Store::settings_dir(), Store::legacy_dir().join(".quiet")].map(|d| d.join("preferences.json"));
-    let Some(p) = prefs.iter().find_map(|f| std::fs::read(f).ok()).and_then(|b| serde_json::from_slice::<Value>(&b).ok()) else { return false };
-    match p.get("language").and_then(Value::as_str).filter(|l| !l.is_empty()) { Some(l) => l == "zh", None => p.get("english").and_then(Value::as_bool) == Some(false) }
+    let Some(p) = prefs.iter().find_map(|f| std::fs::read(f).ok()).and_then(|b| serde_json::from_slice::<Value>(&b).ok()) else { return Language::En };
+    match p.get("language").and_then(Value::as_str).filter(|l| !l.is_empty()) {
+        Some(l) => Language::from_code(l).unwrap_or(Language::En),
+        None if p.get("english").and_then(Value::as_bool) == Some(false) => Language::Zh,
+        None => Language::En,
+    }
 }
 
 enum FileKind { Markdown, DocxXml, Csv, Board }

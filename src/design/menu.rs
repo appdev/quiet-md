@@ -75,6 +75,9 @@ pub fn room(pos: Point<Pixels>, corner: Anchor) -> f32 {
         _ => f32::from(vh - pos.y) - EDGE,
     }.max(ROW_H_MIN)
 }
+/// The full height a pointer/context menu may take in the window (`EDGE` top and bottom), so
+/// `snap_to_window_with_margin` can slide it up to show every row whenever the window is tall enough.
+pub fn window_room() -> f32 { (f32::from(viewport()) - 2. * EDGE).max(ROW_H_MIN) }
 thread_local! {
     /// The window's height, as last laid out (`set_viewport`): `hang` and `room` are asked where no
     /// window is at hand (a click handler, a state change).
@@ -142,7 +145,7 @@ impl RenderOnce for Popover {
             let (own, bar) = st.read(cx).clone();
             (h, (self.handle.clone().unwrap_or(own), bar))
         });
-        let inset = self.inset.unwrap_or(if padded { g.popover_pad } else { PAD });
+        let inset = self.inset.unwrap_or(if padded { g.popover_pad } else { g.menu_pad });
         let (keys, rows) = match self.keys.clone() {
             Some(close) => {
                 let k = window.use_keyed_state((self.id.clone(), "keys"), cx, |_, cx| Keys { handle: cx.focus_handle(), rows: Shared::default(), opened: false, back: None }).clone();
@@ -164,7 +167,7 @@ impl RenderOnce for Popover {
         let d = under(base, |d| {
             d.occlude().bg(color::popover()).rounded(px(g.menu_r)).shadow(shadow::popover()).font_family(crate::theme::ui_family())
                 .text_size(px(g.text)).line_height(px(super::text::SM_LINE)).text_color(color::foreground())
-                .when(menu, |d| d.min_w(px(MIN_W)).py(px(PAD)).flex().flex_col())
+                .when(menu, |d| d.min_w(px(MIN_W)).py(px(g.menu_pad)).flex().flex_col())
                 .when(padded, |d| d.p(px(g.popover_pad)).flex().flex_col().gap(px(g.popover_gap)))
                 .when(own_right, |d| d.pr(px(if padded { g.popover_pad } else { 0. } + room)))
                 .when_some(fit, |d, (h, (handle, bar))| d.max_h(px(h)).overflow_y_scroll().track_scroll(&handle).child(bar.render(&handle)))

@@ -89,6 +89,8 @@ pub(crate) fn install_back() {
         // The editor's own menus and selections first; then, the editor out of the way (it spends Esc
         // on selecting its block, which Back is not), what Esc closes in the window.
         let closed = gpui::AppContext::update_window(cx, h.into(), |_, window, cx| {
+            // 轻羽云登录的子页面先退一步，和页面左上角的返回一致（Esc 会直接关掉整个设置页）
+            if ws.update(cx, |w, cx| w.qy_flow_back(window, cx)) { return true }
             let editor = ws.read(cx).editor.clone();
             if let Some(e) = editor {
                 if e.update(cx, |e, cx| e.back(window, cx)) { return true }
@@ -97,8 +99,12 @@ pub(crate) fn install_back() {
             gpui::Keystroke::parse("escape").is_ok_and(|k| window.dispatch_keystroke(k, cx))
         }).unwrap_or(false);
         closed || h.update(cx, |w, window, cx| {
+            // 首次启动的欢迎页在三个选项时，返回就离开 App，不去动它下面的页面
+            if !crate::settings::prefs().welcomed { return false }
             // A phone's drawer closes before the page goes back.
             if w.sidebar_open && w.drawer(window) { w.sidebar_open = false; cx.notify(); return true }
+            // 设置页（和从设置进的回收站）按顶栏 ← 的规则退：子页回列表，列表回原来的页面
+            if matches!(w.view, crate::app::View::Settings) || w.view == crate::app::View::Trash && w.trash_from_settings { w.close_settings(cx); return true }
             if w.back_target().is_none() { return false }
             w.go_back(window, cx);
             true
@@ -118,59 +124,12 @@ pub(crate) fn with_activity<T>(f: impl FnOnce(&mut JNIEnv, &JObject) -> jni::err
     }
 }
 
-/// Calls `QuietActivity.<method>` (a void method) from any thread.
-fn call(method: &str, sig: &str, args: &[JValue]) -> bool {
-    let Some((vm, activity)) = HOST.get() else { return false };
-    let Ok(mut env) = vm.attach_current_thread() else { return false };
-    if env.call_method(activity.as_obj(), method, sig, args).is_err() { let _ = env.exception_clear(); return false }
-    true
-}
-
-/// Sign in with Google's answer, from the account sheet (QuietActivity.googleSignIn).
-static GOOGLE: Mutex<Option<Result<String, String>>> = Mutex::new(None);
-
-/// Opens the system's Google account sheet (Credential Manager); the id token, or why not
-/// (`cancelled`, `unavailable`: no Google Play services or account provider), comes as
-/// [`take_google`].
-pub fn google_sign_in(nonce: &str) -> bool {
-    *GOOGLE.lock().unwrap_or_else(|e| e.into_inner()) = None;
-    let Some((vm, _)) = HOST.get() else { return false };
-    let Ok(env) = vm.attach_current_thread() else { return false };
-    let Ok(n) = env.new_string(nonce) else { return false };
-    call("googleSignIn", "(Ljava/lang/String;)V", &[JValue::Object(&n)])
-}
-
-/// Opens `url` in the browser (GpuiActivity.openUrl), from any thread.
-pub fn open_url(url: &str) {
-    let Some((vm, _)) = HOST.get() else { return };
-    let Ok(env) = vm.attach_current_thread() else { return };
-    let Ok(u) = env.new_string(url) else { return };
-    call("openUrl", "(Ljava/lang/String;)V", &[JValue::Object(&u)]);
-}
-
-pub fn cancel_google_sign_in() { call("cancelGoogleSignIn", "()V", &[]); }
-
-pub fn take_google() -> Option<Result<String, String>> { GOOGLE.lock().unwrap_or_else(|e| e.into_inner()).take() }
-
-/// Whether this device has Google Play services, which the account sheet needs; without them
-/// (many phones sold in China) Google's page opens in the browser instead (the desktop's way).
-pub fn has_play_services() -> bool {
-    let Some((vm, activity)) = HOST.get() else { return false };
-    let Ok(mut env) = vm.attach_current_thread() else { return false };
-    match env.call_method(activity.as_obj(), "hasPlayServices", "()Z", &[]).and_then(|v| v.z()) {
-        Ok(v) => v,
-        Err(_) => { let _ = env.exception_clear(); false }
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_com_s1dashu_quietmd_QuietNative_google(mut env: JNIEnv, _: JClass, token: JString, error: JString) {
-    let text = |env: &mut JNIEnv, s: &JString| if s.is_null() { None } else { env.get_string(s).ok().map(String::from) };
-    let r = match (text(&mut env, &token), text(&mut env, &error)) {
-        (Some(t), _) if !t.is_empty() => Ok(t),
-        (_, e) => Err(e.unwrap_or_else(|| "cancelled".into())),
-    };
-    *GOOGLE.lock().unwrap_or_else(|e| e.into_inner()) = Some(r);
+pub(crate) fn scan_qingyu(prompt: &str) {
+    let _ = with_activity(|env, activity| {
+        let prompt = env.new_string(prompt)?;
+        env.call_method(activity, "scanQingYu", "(Ljava/lang/String;)V", &[JValue::Object(&prompt)])?;
+        Ok(())
+    });
 }
 
 /// The device is back on a network (QuietActivity's network callback): sync now, not at the next retry.
@@ -180,3 +139,14 @@ static ONLINE: AtomicBool = AtomicBool::new(false);
 pub extern "system" fn Java_com_s1dashu_quietmd_QuietNative_online(_: JNIEnv, _: JClass) { ONLINE.store(true, Ordering::Relaxed) }
 
 pub fn take_online() -> bool { ONLINE.swap(false, Ordering::Relaxed) }
+
+/// 扫码页刚扫到的设备链接（QuietActivity.onActivityResult）：与随后到达的深链一致才算 App 内扫码。
+static SCANNED: Mutex<Option<String>> = Mutex::new(None);
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_s1dashu_quietmd_QuietNative_scanned(mut env: JNIEnv, _: JClass, link: JString) {
+    let link = env.get_string(&link).ok().map(String::from);
+    *SCANNED.lock().unwrap_or_else(|e| e.into_inner()) = link;
+}
+
+pub fn take_scanned(url: &str) -> bool { SCANNED.lock().unwrap_or_else(|e| e.into_inner()).take().is_some_and(|s| s == url) }

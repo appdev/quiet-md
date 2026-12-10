@@ -103,7 +103,7 @@ impl Session {
             _ => return Err(fail("bad_args", "elements: a list of Excalidraw element skeletons ({type, x, y, …})")),
         };
         let convert = |sk: &Value| convert_to_excalidraw_elements(sk, &TransformOpts { regenerate_ids: false, measure: &ApproxMeasure, hooks: &NO_BINDING_HOOKS })
-            .map_err(|e| fail("bad_args", format!("elements: {e}")).hint("each needs a type (rectangle, ellipse, diamond, text, arrow, line, frame…) and x, y; see `quiet help board`"));
+            .map_err(|e| fail("bad_args", format!("elements: {e}")).hint("each needs a type (rectangle, ellipse, diamond, text, arrow, line, frame…) and x, y; see `qingyu help board`"));
         if flag(a, "replace") { bd.elements.clear(); }
         // Arrows and lines between elements named by id (new or already on
         // the board) are drawn after the shapes, from edge to edge when they
@@ -119,7 +119,7 @@ impl Session {
             let boxed = |id: &Option<String>| -> R<Option<(f64, f64, f64, f64)>> {
                 let Some(id) = id else { return Ok(None) };
                 bd.elements.iter().chain(&made).find(|e| &e.id == id).map(|e| Some((e.x, e.y, e.width, e.height)))
-                    .ok_or_else(|| fail("not_found", format!("an arrow ends at {id:?}, and no element has that id")).hint("give the shape an \"id\" in the same list, or use one `quiet board` lists"))
+                    .ok_or_else(|| fail("not_found", format!("an arrow ends at {id:?}, and no element has that id")).hint("give the shape an \"id\" in the same list, or use one `qingyu board` lists"))
             };
             let (b1, b2) = (boxed(&from)?, boxed(&to)?);
             let o = sk.as_object_mut().unwrap();
@@ -158,7 +158,7 @@ impl Session {
         let i = self.doc_arg(a)?;
         let (id, mut bd) = self.board_of(i, a)?;
         let ids: Vec<String> = match a.get("ids") { Some(Value::Array(l)) => l.iter().filter_map(Value::as_str).map(str::to_string).collect(), Some(Value::String(s)) => s.split([',', ' ']).filter(|s| !s.is_empty()).map(str::to_string).collect(), _ => return Err(fail("bad_args", "ids: the elements to remove")) };
-        if let Some(x) = ids.iter().find(|x| !bd.elements.iter().any(|e| &e.id == *x)) { return Err(fail("not_found", format!("no element {x:?} on the board")).hint("`quiet board DOC` lists them")); }
+        if let Some(x) = ids.iter().find(|x| !bd.elements.iter().any(|e| &e.id == *x)) { return Err(fail("not_found", format!("no element {x:?} on the board")).hint("`qingyu board DOC` lists them")); }
         let n = bd.elements.len();
         bd.elements.retain(|e| !ids.contains(&e.id) && !e.container_id().is_some_and(|c| ids.iter().any(|x| x == c)));
         let removed = n - bd.elements.len();
@@ -172,8 +172,8 @@ impl Session {
     /// The ids `ids` names, each on the board.
     fn element_ids(bd: &Board, a: &Value) -> R<std::collections::BTreeSet<String>> {
         let ids: Vec<String> = match a.get("ids") { Some(Value::Array(l)) => l.iter().filter_map(Value::as_str).map(str::to_string).collect(), Some(Value::String(s)) => s.split([',', ' ']).filter(|s| !s.is_empty()).map(str::to_string).collect(), _ => vec![] };
-        if ids.is_empty() { return Err(fail("bad_args", "ids: the elements to act on (`quiet board DOC` lists them)")); }
-        if let Some(x) = ids.iter().find(|x| !bd.elements.iter().any(|e| &e.id == *x && !e.is_deleted)) { return Err(fail("not_found", format!("no element {x:?} on the board")).hint("`quiet board DOC` lists them")); }
+        if ids.is_empty() { return Err(fail("bad_args", "ids: the elements to act on (`qingyu board DOC` lists them)")); }
+        if let Some(x) = ids.iter().find(|x| !bd.elements.iter().any(|e| &e.id == *x && !e.is_deleted)) { return Err(fail("not_found", format!("no element {x:?} on the board")).hint("`qingyu board DOC` lists them")); }
         Ok(ids.into_iter().collect())
     }
 

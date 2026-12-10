@@ -310,8 +310,10 @@ fn rich_cut(e: &CatEntry, rich: &RichText, strong: bool, avail: f32, window: &mu
 
 impl Editor {
     /// The text column's max width: a theme sets 标准 (max-width); 较宽 / 全宽 stay.
-    pub(super) fn column_max(&self) -> Option<f32> {
-        match self.page_width {
+    pub(crate) fn column_max(&self) -> Option<f32> {
+        #[cfg(all(feature = "devtools", any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+        if crate::devtools::picture_parity_width() { return Some(crate::docshare::picture::CardSize::current().body_width()); }
+        match self.page_width.unwrap_or_else(crate::settings::page_width) {
             crate::store::PageWidth::Standard => Some(crate::editor_theme::style().num("page.width")),
             w => w.max(),
         }
@@ -329,7 +331,7 @@ impl Editor {
     }
 
     /// Width of the text column.
-    pub(super) fn content_width(&self) -> f32 {
+    pub(crate) fn content_width(&self) -> f32 {
         self.layout.content
     }
 
@@ -537,11 +539,12 @@ impl Editor {
             CatMode::Forced => Some(self.cat_width.1.min(f32::from(pane.width) - 2. * FLOAT_X) - 4.),
             _ => None,
         };
-        // Below the cover while it is in view.
-        let top = CAT_TOP + self.core.doc.cover.as_ref().map_or(0., |_| {
+        // Below the cover while it is in view, and below the top bar floating over the page with
+        // its frosted fade (`header_overlap`): the button would be blurred under it, as the text is.
+        let top = CAT_TOP + f32::from(self.header_overlap).max(self.core.doc.cover.as_ref().map_or(0., |_| {
             let at = self.list.logical_scroll_top();
             if at.item_ix == 0 { (super::cover::cover_height(window) - f32::from(at.offset_in_item)).max(0.) } else { 0. }
-        });
+        }));
         let body = list_w.map(|w| self.catalogue_list(w, f32::from(pane.height) - top - PIN_H - 40., window, cx));
         let edge = px(if floating { FLOAT_X } else { 0. });
         Some(

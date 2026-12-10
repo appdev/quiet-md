@@ -6,56 +6,26 @@
 
 pub mod actions;
 pub mod align;
-pub mod app_state;
 pub mod arrow_text;
-pub mod binding;
-pub mod bounds;
 pub mod clipboard;
-pub mod collision;
-pub mod color;
-pub mod consts;
 pub mod crop;
-pub mod deconstruct;
-pub mod display;
 pub mod drag;
 pub mod duplicate;
-pub mod elbow;
-pub mod encode;
 pub mod eraser;
-pub mod export_svg;
 pub mod flowchart;
-pub mod font_subset;
-pub mod fractional_index;
 pub mod frame;
-pub mod freehand;
 pub mod groups;
-pub mod handles;
-pub mod heading;
-pub mod history;
-pub mod image;
-pub mod json;
 pub mod linear;
 pub mod lasso;
 pub mod list_marker;
-pub mod math;
-pub mod mutate;
-pub mod new_element;
-pub mod random;
-pub mod rough;
 pub mod resize;
-pub mod restore;
-pub mod scene;
 pub mod selection;
-pub mod shape;
-pub mod size_helpers;
 pub mod snapping;
-pub mod sticky;
-pub mod text;
 pub mod text_edit;
-pub mod text_measure;
-pub mod text_wrapping;
 pub mod transform;
-pub mod types;
-pub mod utils;
-pub mod viewport;
 pub mod zindex;
+
+pub use fdl_document::board::{
+    app_state, binding, bounds, collision, color, consts, deconstruct, display, elbow, encode, export_svg, font_subset, fractional_index, freehand, handles, heading, history,
+    image, json, math, mutate, new_element, random, restore, rough, scene, shape, size_helpers, sticky, text, text_measure, text_wrapping, types, utils, viewport,
+};

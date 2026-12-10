@@ -1,6 +1,6 @@
-# Quiet for the web
+# QingYu for the web
 
-The website's [example notebooks](../site/public/notebooks/) run Quiet itself, compiled for wasm32. The web and desktop apps share their source. GPUI's single-threaded web backend in `vendor/zed/crates/gpui_web` builds on the stable toolchain.
+The website's [example notebooks](../site/public/notebooks/) run QingYu itself, compiled for wasm32. The web and desktop apps share their source. GPUI's single-threaded web backend in `vendor/zed/crates/gpui_web` builds on the stable toolchain.
 
 ## Platform differences
 
@@ -24,23 +24,31 @@ FAST=1 web/build.sh <directory>        # Debugging: release profile, skip wasm-o
 
 The generated `site/public/demo/` directory stays outside version control and deploys with the site (`cd site && npx wrangler@4 deploy`). Compressed transfers are about 7 MB of Wasm (Brotli) and 2 MB of fonts. Startup waits only for the five fonts the first screen needs (Inter's upright weights and monospace, preloaded in `web/index.html` alongside the Wasm and the bundle); italics, and `assets-late.bin` (board and math fonts, cover pictures, the guides: build.rs `LATE`) load once the window is up. The site's home page prefetches the Wasm when idle.
 
-## Web client (app.quiet.md)
+## Quiet account page
 
-The same build opens the account's cloud folders when its page sets `QUIET_CLOUD` (`web/cloud.html` and `boot.js`; design in docs/design/cloud-sync.md §12). The editor is unchanged. `src/cloud/web.rs` stands in for the desktop's sync runtime and starts `sync-worker.js`, a module worker that runs the `quiet_web_sync` crate (`crates/web-sync`, built as `quiet_sync.js`). The worker keeps each folder's copy in the origin private file system, syncs over synchronous XHR to the page's own `/v1` with the session cookie, and listens on a WebSocket per folder. Folders open at `/Cloud/<name>`, listed in `folders.json`, and the page and worker mirror each other's file changes through the vfs journal.
+The account page is served from the account web Worker in cloud/web. It displays the retired sign-in UI. The demo and self-hosted library builds use web/build.sh.
+
+## Self-hosted library on a server directory
+
+Build the self-hosted page with the same Wasm tools as the demo, plus an LLVM clang that targets Wasm for SQLite. On macOS the script uses Homebrew LLVM if present (`brew install llvm`). Set `CC_wasm32_unknown_unknown` to choose a different clang.
 
 ```sh
-web/build-cloud.sh                      # into cloud/web/public/ (gitignored), then deploy the web Worker
-FAST=1 web/build-cloud.sh <directory>   # debugging (brotli level 5, no wasm-opt)
+SELFHOST=1 web/build.sh dist/web
+cargo build --release --locked -p quiet_web_server
+
+export QUIET_WEB_ASSETS="$PWD/dist/web"
+export QUIET_WEB_LIBRARY=/absolute/path/to/notes
+# Set QUIET_WEB_PASSWORD in the service environment (at least 12 characters).
+target/release/quiet_web_server
 ```
 
-How it opens fast (`web/hash-cloud.py` lays the files out):
+Open `http://127.0.0.1:8787/` with the username `quiet` and that password. Put a HTTPS reverse proxy in front when accessing it remotely. `QUIET_WEB_LISTEN` overrides the listen address. The notes directory must exist and must be separate from the Web assets. Run one server process per library.
 
-- Every file but the page goes in `a/` under a name by its content (`boot.<hash>.js`). The edge serves those itself, kept a year (`public/_headers`; `run_worker_first` in cloud/web/wrangler.jsonc leaves `/a/*` and `/sw.js` out). Only the page, from the Worker for a signed-in browser, is asked for again (`no-store`).
-- The wasm files and `assets-late.bin` are kept only as brotli at level 11, in `z/` (`<name>.br`), smaller than the edge's own compression; the Worker sends them as they are (`compressed()` in cloud/web/src/index.ts). They aren't in `a/` because the edge answers every `a/` address itself, a missing one with 404.
-- `boot.js` knows every address (`window.QUIET_ASSETS`, written in by the build). It starts the sync worker at once (it reads OPFS and asks who is signed in while the editor downloads; `src/cloud/web.rs` takes it over and hears what it said meanwhile), draws the window as it will be (the sidebar as pictured at the last visit, `localStorage["quiet.snap"]`, else laid out like src/sidebar.rs with the last visit's folders from `localStorage["quiet.shell"]`; a bar with the wasm's real progress), and compiles the wasm as it streams in. `src/web.rs` removes that picture once it draws: the sidebar at once, the note's grey lines with a short fade.
-- `sw.js` keeps the page and the build's files: a later visit opens from it at once, also offline. The page is asked for behind it, and a new build's files are fetched in the background and used from the next visit on.
+The server saves Markdown, DocxXML, whiteboards, attachments and native SQLite files in that directory. A save is confirmed after the server commits it. A browser can retry a pending save from IndexedDB. The server rejects a save against an outdated library revision. Pending edits can be downloaded as JSON if the server copy changed. Reload to read the current server copy.
 
-Locally: `npm run dev` and `npm run dev:web` in `cloud/` (api on 8787, web on 8788, which is the api's `PUBLIC_WEB` in dev). Sign in with `POST /auth/test` (`id_token=dev:<email>`, `next=/`), then open `http://localhost:8788/`.
+In **Settings → Sync**, sign in to QingYu with the account password or a device code, unlock the vault, and bind this server's library. The settings use the same QingYu cards and dialogs as the desktop app. The Rust server syncs Markdown and pictures with QingYu in the background. Use **Sync now** to run it immediately. When the server library changes, the editor offers to reload. Signing out or unbinding leaves the local files intact. The server keeps the session and unlocked vault key in its private `.quiet-server/qingyu-session.json` file. Use HTTPS for remote access and protect backups that include that file.
+
+This mode loads one complete library at startup. It is intended for a personal library, with a 256 MiB limit per save request. Keep the library's hidden `.assets`, `.quiet` and `.quiet-server` directories when backing it up, and stop the service for a consistent filesystem backup.
 
 ## Example libraries
 

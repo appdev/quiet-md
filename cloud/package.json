@@ -5,10 +5,8 @@
   "scripts": {
     "dev": "wrangler dev -c api/wrangler.jsonc --env dev --persist-to .wrangler/state",
     "dev:web": "wrangler dev -c web/wrangler.jsonc --env dev --port 8788 --persist-to .wrangler/state",
-    "migrate:dev": "wrangler d1 migrations apply quiet-accounts -c api/wrangler.jsonc --env dev --local --persist-to .wrangler/state",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit",
-    "gen": "node scripts/gen-migrations.mjs"
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "jose": "6.1.0"

@@ -1,12 +1,16 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
   <uses-permission android:name="android.permission.INTERNET"/>
   <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+  <uses-permission android:name="android.permission.CAMERA"/>
+  <uses-feature android:name="android.hardware.camera" android:required="false"/>
   <uses-feature android:glEsVersion="0x00030000" android:required="false"/>
   <!-- Whether Google Play services is there decides between the account sheet and the browser (src/android.rs). -->
   <queries><package android:name="com.google.android.gms"/></queries>
-  <application android:label="Quiet" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher"
+  <application android:label="@string/app_name" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher"
       android:theme="@style/Theme.Quiet" android:supportsRtl="true" android:allowBackup="false"
       android:dataExtractionRules="@xml/data_extraction_rules" android:fullBackupContent="false">
+    <activity android:name=".QingYuScanActivity" android:exported="false" android:screenOrientation="portrait"
+        android:theme="@style/Theme.Quiet.Scan" android:windowSoftInputMode="stateAlwaysHidden"/>
     <activity android:name=".QuietActivity" android:exported="true" android:launchMode="singleTask"
         android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|navigation|uiMode|density|fontScale|layoutDirection|locale"
         android:windowSoftInputMode="adjustNothing">

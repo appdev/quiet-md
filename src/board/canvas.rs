@@ -54,12 +54,15 @@ pub fn canvas_element(me: &BoardView, cx: &mut Context<BoardView>) -> impl IntoE
     canvas(
         // the canvas is the whole view: fit once its size is known, before
         // the first paint
-        move |b, _, cx| {
+        move |b, window, cx| {
             bounds.set(b);
             if let Some(e) = fit.upgrade() { e.update(cx, |v, cx| if !v.fitted { v.fitted = true; v.zoom_to_fit(cx) }); }
+            // the eraser ring shows only where the canvas is under the pointer (not the chrome)
+            window.insert_hitbox(b, HitboxBehavior::Normal)
         },
-        move |b, _, window, cx| {
+        move |b, hitbox, window, cx| {
             let Some(e) = entity.upgrade() else { return };
+            let ring = e.read(cx).eraser_ring();
             // borrow the scene for the paint (no clone per frame)
             let (scene, files, faded, view, bg, pending) = e.update(cx, |v, _| {
                 let bg = super::render::color(super::color::color_or_black(&v.app.view_background_color), 1.);
@@ -81,10 +84,38 @@ pub fn canvas_element(me: &BoardView, cx: &mut Context<BoardView>) -> impl IntoE
             }
             e.update(cx, |v, _| { v.scene = scene; v.files = files; });
             window.with_content_mask(Some(ContentMask { bounds: b }), |window| overlay.paint(window));
+            if let Some(r) = ring { eraser_ring(r, &hitbox, b, &entity, window); }
         },
     )
     .absolute()
     .size_full()
+}
+
+/// The eraser's pointer (`cursor.ts` `setEraserCursor`: a circle, black ring on white, white on
+/// black in the dark theme), drawn here since the system has none: `CursorStyle::None` hides
+/// the system one. Its radius is what it erases (`BoardView::eraser_ring`). It follows every
+/// move over the window, and goes when the pointer leaves the canvas.
+fn eraser_ring(r: f32, hitbox: &Hitbox, b: Bounds<Pixels>, board: &WeakEntity<BoardView>, window: &mut Window) {
+    let board = board.clone();
+    window.on_mouse_event(move |_: &MouseMoveEvent, phase, _, cx| {
+        if phase == DispatchPhase::Bubble { let _ = board.update(cx, |_, cx| cx.notify()); }
+    });
+    if !window.is_window_hovered() || !hitbox.is_hovered(window) { return }
+    let c = window.mouse_position();
+    let (ring, fill) = if crate::theme::dark() { (gpui::white(), gpui::black()) } else { (gpui::black(), gpui::white()) };
+    let d = px(r * 2.);
+    window.with_content_mask(Some(ContentMask { bounds: b }), |window| {
+        window.paint_quad(quad(Bounds::new(point(c.x - px(r), c.y - px(r)), size(d, d)), px(r), fill, px(1.), ring, BorderStyle::Solid));
+    });
+}
+
+impl BoardView {
+    /// The eraser ring's screen radius while the eraser is the pointer: the reach of
+    /// `eraser_test` on a freehand stroke, `max(5 / zoom, 2.25)` scene units, so 5 px until the
+    /// zoom passes 222% (upstream draws 5 px at any zoom).
+    pub(crate) fn eraser_ring(&self) -> Option<f32> {
+        (cursor(self) == CursorStyle::None).then(|| (2.25 * self.app.zoom as f32).max(5.))
+    }
 }
 
 /// `cursor.ts`: what the gesture or the hover asks for.
@@ -95,6 +126,8 @@ pub fn cursor(me: &BoardView) -> CursorStyle {
         Some(Gesture::Select(s)) if s.arrow_label => CursorStyle::ClosedHand,
         Some(Gesture::Select(s)) if s.dragged => CursorStyle::Arrow,
         _ if me.space || me.app.active_tool.ty == ToolType::Hand => CursorStyle::OpenHand,
+        // drawn as a ring on the canvas (`eraser_ring`)
+        Some(Gesture::Eraser(_)) => CursorStyle::None,
         _ => me.hover_cursor,
     }
 }
@@ -343,6 +376,7 @@ pub fn hover(me: &mut BoardView, pos: Point<Pixels>, mods: Mods, _: &mut Window,
         ToolType::Arrow | ToolType::Line => { tools::linear::hover(me, p, mods, cx); CursorStyle::Crosshair }
         ToolType::Text => tools::text::hover_cursor(me, p, mods),
         ToolType::Hand => CursorStyle::OpenHand,
+        ToolType::Eraser => CursorStyle::None,
         ToolType::Image => CursorStyle::Arrow,
         _ => CursorStyle::Crosshair,
     };

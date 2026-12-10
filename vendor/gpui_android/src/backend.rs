@@ -1194,7 +1194,7 @@ impl PlatformWindow for AndroidWindow {
 }
 pub(crate) fn input_configuration() -> serde_json::Value {
     with_platform(|p| {
-        p.state().map(|s|{let c=s.config.borrow();serde_json::json!({"autocorrect":c.autocorrect,"suggestions":c.suggestions,"capitalize":format!("{:?}",c.autocapitalize),"action":format!("{:?}",c.input_action)})}).unwrap_or_default()
+        p.state().map(|s|{let c=s.config.borrow();serde_json::json!({"autocorrect":c.autocorrect,"suggestions":c.suggestions,"capitalize":format!("{:?}",c.autocapitalize),"action":format!("{:?}",c.input_action),"numeric":c.numeric})}).unwrap_or_default()
     })
 }
 impl AndroidPlatform {

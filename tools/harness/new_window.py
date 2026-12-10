@@ -6,6 +6,10 @@ and the window at 1000 × 700, the document's own 「…」 › 在新窗口中�
 sidebar closed. Closing the sidebar in that new window leaves the main window's as it was, and
 the item in a document's own window opens no further window (the one showing it comes forward).
 
+Open in Separate Window keeps Beta in the main window while opening a smaller window for editing.
+Reopening it uses the same window, closing it leaves both windows' edits in Beta, and opening it
+from a background tab leaves the active tab in place.
+
 Build with --release --features devtools. FDL_BIN selects another build.
 """
 import json
@@ -71,6 +75,66 @@ wait 500
 row Open in new window
 wait 1500
 windows 3
+window 0
+click 976 24
+wait 500
+row Open in Separate Window
+wait 1500
+windows 4
+showing Beta
+key cmd-\\
+wait 500
+rrow Beta
+wait 500
+row Open in Separate Window
+wait 600
+windows 4
+window 3
+wait 500
+showing Beta
+frame
+key cmd-\\
+key cmd-t
+wait 400
+showing Beta
+resize 640 540
+wait 500
+frame
+shot separate
+key cmd-f
+wait 200
+type Beta body
+wait 300
+key escape
+key right
+type  edited in separate window
+key cmd-w
+wait 900
+windows 3
+window 0
+showing Beta
+key cmd-f
+wait 200
+type edited in separate window
+wait 300
+key escape
+key right
+type  and in main window
+key cmd-s
+wait 700
+key cmd-t
+wait 500
+row Alpha
+wait 700
+showing Alpha
+rclick 330 20
+wait 500
+row Open in Separate Window
+wait 800
+windows 4
+showing Alpha
+window 3
+showing Beta
 quit
 """
 script = work / "steps.txt"
@@ -81,8 +145,8 @@ subprocess.run([sys.executable, str(here / "run.py"), str(script), str(source), 
                env=dict(os.environ, FDL_NOBLINK="1"), check=True, timeout=120)
 log = (run / "log").read_text(errors="replace")
 frames = [tuple(m.groups()) for m in re.finditer(r"devtools: frame (\d+) (\d+) sidebar (\w+) (\d+)", log)]
-assert len(frames) == 6, f"frames logged: {frames}; see {run / 'log'}"
-main, first, first_closed, main_after, main_closed, second = frames
+assert len(frames) == 8, f"frames logged: {frames}; see {run / 'log'}"
+main, first, first_closed, main_after, main_closed, second, standalone, resized = frames
 assert main[:3] == ("1100", "760", "true"), f"main window: {main}"
 # the sidebar row's 「…」: the main window's size, its sidebar open and as wide
 assert first == main, f"new window {first}, main window {main}"
@@ -92,6 +156,10 @@ assert main_after == main, f"main window changed: {main_after}"
 assert main_closed[:3] == ("1000", "700", "false"), f"main window: {main_closed}"
 # the document's 「…」: the main window's size now, its sidebar closed
 assert second[:3] == ("1000", "700", "false"), f"new window {second}"
+assert standalone[:3] == ("720", "620", "false"), f"separate window {standalone}"
+assert resized[:3] == ("640", "540", "false"), f"resized separate window {resized}"
+beta = next(p.read_text() for p in (run / "lib").rglob("*.xml") if "<title>Beta</title>" in p.read_text())
+assert "Beta body edited in separate window and in main window" in beta, beta
 
 left = subprocess.run(["pgrep", "-fl", "quiet_md"], capture_output=True, text=True).stdout
 assert str(run / "lib") not in left and str(script) not in left, f"still running: {left}"

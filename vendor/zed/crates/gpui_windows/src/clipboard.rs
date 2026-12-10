@@ -8,8 +8,8 @@ use windows::Win32::{
     System::{
         DataExchange::{
             CloseClipboard, CountClipboardFormats, EmptyClipboard, EnumClipboardFormats,
-            GetClipboardData, GetClipboardFormatNameW, IsClipboardFormatAvailable, OpenClipboard,
-            RegisterClipboardFormatW, SetClipboardData,
+            GetClipboardData, GetClipboardFormatNameW, GetClipboardSequenceNumber,
+            IsClipboardFormatAvailable, OpenClipboard, RegisterClipboardFormatW, SetClipboardData,
         },
         Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock},
         Ole::{CF_DIB, CF_HDROP, CF_UNICODETEXT},
@@ -71,24 +71,34 @@ fn get_clipboard_data(format: u32) -> Option<LockedGlobal> {
 }
 
 pub(crate) fn write_to_clipboard(item: ClipboardItem) {
-    let Some(_clip) = ClipboardGuard::open() else {
-        return;
+    let written = {
+        let Some(_clip) = ClipboardGuard::open() else {
+            return;
+        };
+        (|| -> Result<()> {
+            unsafe { EmptyClipboard()? };
+            for entry in item.entries() {
+                match entry {
+                    ClipboardEntry::String(string) => write_string(string)?,
+                    ClipboardEntry::Image(image) => write_image(image)?,
+                    ClipboardEntry::ExternalPaths(_) => {}
+                }
+            }
+            Ok(())
+        })()
     };
 
-    let result: Result<()> = (|| {
-        unsafe { EmptyClipboard()? };
-        for entry in item.entries() {
-            match entry {
-                ClipboardEntry::String(string) => write_string(string)?,
-                ClipboardEntry::Image(image) => write_image(image)?,
-                ClipboardEntry::ExternalPaths(_) => {}
+    match written {
+        Ok(()) => {
+            let bitmap = item.entries().iter().find_map(|entry| match entry {
+                ClipboardEntry::Image(image) if image.format != ImageFormat::Svg => Some(image.clone()),
+                _ => None,
+            });
+            if let Some(image) = bitmap {
+                add_bitmap_later(image);
             }
         }
-        Ok(())
-    })();
-
-    if let Err(e) = result {
-        log::error!("Failed to write to clipboard: {e}");
+        Err(e) => log::error!("Failed to write to clipboard: {e}"),
     }
 }
 
@@ -315,6 +325,94 @@ fn write_image(item: &Image) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// quiet.md: Paint and many chat apps paste only CF_DIB. Decoding a tall
+/// picture and filling its bitmap takes long enough to stall the window, so
+/// the copy returns with PNG and a worker adds the bitmap afterwards. If
+/// anything else reaches the clipboard meanwhile, the bitmap is dropped.
+fn add_bitmap_later(image: Image) {
+    let sequence = unsafe { GetClipboardSequenceNumber() };
+    let worker = std::thread::Builder::new().name("clipboard-bitmap".into()).spawn(move || {
+        let Some(format) = gpui_to_image_format(image.format) else { return };
+        let pixels = match image::load_from_memory_with_format(image.bytes(), format) {
+            Ok(decoded) => decoded.into_rgba8(),
+            Err(error) => {
+                log::warn!("Failed to decode clipboard bitmap: {error}");
+                return;
+            }
+        };
+        let Some(len) = dib_len(pixels.width(), pixels.height()) else { return };
+        // Filled before the clipboard is opened, so it is held only for the handover.
+        let global = match unsafe { GlobalAlloc(GMEM_MOVEABLE, len) } {
+            Ok(global) => unsafe { Owned::new(global) },
+            Err(error) => {
+                log::warn!("No memory for the clipboard bitmap ({len} bytes): {error}");
+                return;
+            }
+        };
+        unsafe {
+            let ptr = GlobalLock(*global);
+            if ptr.is_null() { return; }
+            write_dib(&pixels, std::slice::from_raw_parts_mut(ptr as *mut u8, len));
+            GlobalUnlock(*global).ok();
+        }
+        drop(pixels);
+        if unsafe { GetClipboardSequenceNumber() } != sequence { return; }
+        let Some(_clip) = ClipboardGuard::open() else { return };
+        if unsafe { GetClipboardSequenceNumber() } != sequence { return; }
+        match unsafe { SetClipboardData(CF_DIB.0 as u32, Some(HANDLE(global.0))) } {
+            // The system owns the memory now.
+            Ok(_) => std::mem::forget(global),
+            Err(error) => log::warn!("Failed to add the clipboard bitmap: {error}"),
+        }
+    });
+    if let Err(error) = worker {
+        log::warn!("Failed to start the clipboard bitmap worker: {error}");
+    }
+}
+
+/// Bytes in a 24-bit bottom-up CF_DIB of this size, header included.
+fn dib_len(width: u32, height: u32) -> Option<usize> {
+    let row = width.checked_mul(3)?.checked_next_multiple_of(4)?;
+    usize::try_from(row.checked_mul(height)?).ok()?.checked_add(40)
+}
+
+/// Writes `pixels` as a 24-bit CF_DIB (BITMAPINFOHEADER, then bottom-up BGR
+/// rows padded to four bytes) into `out`, which holds `dib_len` bytes.
+/// Transparent pixels are laid over white: the format has no alpha.
+fn write_dib(pixels: &image::RgbaImage, out: &mut [u8]) {
+    let (width, height) = pixels.dimensions();
+    let row = (width as usize * 3).next_multiple_of(4);
+    let (header, rows) = out.split_at_mut(40);
+    header[0..4].copy_from_slice(&40u32.to_le_bytes());
+    header[4..8].copy_from_slice(&(width as i32).to_le_bytes());
+    header[8..12].copy_from_slice(&(height as i32).to_le_bytes());
+    header[12..14].copy_from_slice(&1u16.to_le_bytes());
+    header[14..16].copy_from_slice(&24u16.to_le_bytes());
+    header[16..20].copy_from_slice(&0u32.to_le_bytes()); // BI_RGB
+    header[20..24].copy_from_slice(&((row * height as usize) as u32).to_le_bytes());
+    header[24..40].fill(0);
+    let over_white = |v: u8, a: u8| (255 - ((255 - u16::from(v)) * u16::from(a) + 127) / 255) as u8;
+    for (source, target) in pixels.as_raw().chunks_exact(width as usize * 4).zip(rows.chunks_exact_mut(row).rev()) {
+        for (rgba, bgr) in source.chunks_exact(4).zip(target.chunks_exact_mut(3)) {
+            let a = rgba[3];
+            bgr.copy_from_slice(&[over_white(rgba[2], a), over_white(rgba[1], a), over_white(rgba[0], a)]);
+        }
+        target[width as usize * 3..].fill(0);
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn legacy_clipboard_bitmap_has_bottom_up_bgr_rows_and_padding() {
+    let pixels = image::RgbaImage::from_raw(1, 2, vec![1, 2, 3, 255, 100, 50, 0, 0]).unwrap();
+    let mut dib = vec![0; dib_len(1, 2).unwrap()];
+    write_dib(&pixels, &mut dib);
+    assert_eq!(&dib[40..], &[255, 255, 255, 0, 3, 2, 1, 0]);
+    let bmp = dib_to_bmp(&dib).unwrap();
+    let decoded = image::load_from_memory_with_format(&bmp, image::ImageFormat::Bmp).unwrap().into_rgb8();
+    assert_eq!(decoded.as_raw(), &[1, 2, 3, 255, 255, 255]);
 }
 
 fn convert_to_png(bytes: &[u8], format: ImageFormat) -> Option<Vec<u8>> {

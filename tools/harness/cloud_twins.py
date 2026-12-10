@@ -28,7 +28,7 @@ if not secret: sys.exit("QUIET_CLOUD_TEST_SECRET is needed (staging's test sign-
 API = os.environ.get("QUIET_CLOUD_API", "https://staging.api.quiet.md")
 PREFS = json.dumps({"appearance": "light", "english": True, "language": "en", "seen_version": "9.9.9", "auto_update": False, "quick_hotkey": False})
 app = os.environ.get("FDL_BIN") or str(repo / "target" / "release" / "quiet_md")
-cli = str(Path(app).with_name("quiet"))
+cli = str(Path(app).with_name("qingyu"))
 PNG = bytes([0x89, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3])
 
 

@@ -1,4 +1,4 @@
-use crate::app::{View, Workspace};
+use crate::app::{HEADER_H, View, Workspace};
 use crate::design::Pointer;
 use crate::settings::{display_title, tr};
 use crate::ui::{TipExt, TitleBarExt, icon, ui_text};
@@ -124,7 +124,8 @@ impl Workspace {
             Some((p, None)) => self.store.folder_dir(Some(p)),
             None => self.store.folder_dir(None),
         };
-        crate::settings::quick_new_markdown_in(dir.is_some_and(|d| fdl_core::markdown::markdown_by_default(&d)))
+        let synced = |d: &std::path::Path| cfg!(mobile) && d.ancestors().any(|p| p.join(".quiet/qingyu-target").is_file());
+        crate::settings::quick_new_markdown_in(dir.is_some_and(|d| synced(&d) || fdl_core::markdown::markdown_by_default(&d)))
     }
 
     pub(crate) fn creation_parent(&self) -> Option<String> {
@@ -139,6 +140,9 @@ impl Workspace {
         if let Some(note) = self.entries.iter().find(|e| e.id == id).and_then(|e| e.note.clone()) { return self.try_open(&note, window, cx); }
         let target = id.to_string();
         if !self.save_before(cx, move |w, window, cx| { w.open_folder(&target, window, cx); }) { return false; }
+        // 从文档回到它所在的文件夹：宫格里那张卡片接住缩回来的纸页
+        let back_from = self.current.clone().filter(|d| self.view == View::Doc && self.entries.iter().any(|e| &e.id == d && e.meta.parent.as_deref() == Some(id)));
+        let col = self.editor.as_ref().and_then(|e| e.read(cx).column_max());
         self.editor = None;
         // Left as when another page opens: what was written last stays a version (#488).
         if let Some(previous) = self.current.take() && self.document_peers(&previous, window, cx).is_empty() { self.store.forget_loaded(&previous); }
@@ -153,26 +157,37 @@ impl Workspace {
         if self.manual_page_sort() { let _s = crate::devtools::span("manual-order"); self.prepare_manual_order(false, cx); }
         self.folder_current = Some(id.to_string());
         self.view = View::Folder;
+        self.folder_page.open_anim = None;
+        let grid = back_from.is_some() && !self.phone_pages(window) && self.page_view(id, &self.level_entries(Some(id)), cx) == Some(crate::masonry::PageView::Grid);
+        self.folder_page.close_anim = back_from.filter(|_| grid).map(|d| {
+            let mut anim = crate::folder_page::CardOpenAnim::new(&d, Bounds::default());
+            if let Some(col) = col { anim.col = col; }
+            anim
+        });
         self.row_menu = None;
         self.create_menu = None;
         self.doc_menu = false;
-        // The sidebar's folders stay as they are (#556); a click on the folder's own row unfolds it (`sidebar_click`).
+        // The sidebar's folders stay as they are (#556); only a folder row's chevron folds it (`sidebar_click`, #623).
         window.focus(&self.focus, cx);
         cx.notify();
         true
     }
 
     pub(crate) fn new_folder(&mut self, parent: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+        self.new_named_folder(parent, None, window, cx);
+    }
+
+    pub(crate) fn new_named_folder(&mut self, parent: Option<String>, name: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
         if self.still_loading(cx) { return }
         let file_before = self.store.track_file_changes();
         self.create_menu = None;
-        match self.store.create_folder(tr("未命名文件夹", "Untitled folder"), parent.as_deref()) {
+        match self.store.create_folder(name.unwrap_or_else(|| tr("未命名文件夹", "Untitled folder")), parent.as_deref()) {
             Ok(id) => {
                 self.entries.set(self.store.list()); self.sort();
                 if let Some(p) = parent { self.expanded.insert(p); }
                 // Select and open the new folder (like 新建文档), then focus its name
                 // field. open_folder focuses the pane, so start_rename must follow it.
-                if self.open_folder(&id, window, cx) {
+                if self.open_folder(&id, window, cx) && name.is_none() {
                     self.start_rename(&id, window, cx);
                 }
             }
@@ -413,6 +428,11 @@ impl Workspace {
         // a phone's page (in 批量管理 here) has no 瀑布流
         if !self.phone(window) && view.is_none_or(|v| v == crate::masonry::PageView::Masonry) {
             let body = self.render_masonry(&id, &children, window, cx).unwrap_or_else(|| div().flex_1().into_any_element());
+            return crate::app::glass_page(header, HEADER_H, Some(self.folder_page.masonry.scroll.clone()), body).into_any_element();
+        }
+        // 表格: the folder's pages as a 数据表, a column per property (`folder_table.rs`)
+        if !self.phone(window) && view == Some(crate::masonry::PageView::Table) {
+            let body = self.render_folder_table(&id, window, cx);
             return div().size_full().flex().flex_col().child(header).child(body).into_any_element();
         }
         // the grid scrolls right up to the header: its 8 above the cards is inside the list (`render_page_grid`),
@@ -424,14 +444,20 @@ impl Workspace {
             let avail = (self.pane_w(window) - 48.).max(1.);
             let n = (((avail + 16.) / (200. + 16.)).floor() as usize).clamp(1, 6);
             let col_w = (avail - 16. * (n - 1) as f32) / n as f32;
-            div().pt(px(8.)).px(px(24.)).child(self.skeleton_cards(n * 2, 0, n, col_w, col_w * 6. / 5., 16., window)).into_any_element()
+            div().pt(px(HEADER_H + 8.)).px(px(24.)).child(self.skeleton_cards(n * 2, 0, n, col_w, col_w * 6. / 5., 16., window)).into_any_element()
         } else if children.is_empty() {
-            crate::trash::empty_state("illus/empty-list.svg", tr("这个文件夹还是空的", "This folder is empty")).into_any_element()
-        } else {
-            let items = if grid { self.render_page_grid(&children, window, cx) } else { self.render_page_list(&children, cx) };
+            crate::trash::empty_state("illus/empty-list.svg", tr("这个文件夹还是空的", "This folder is empty")).pt(px(HEADER_H)).into_any_element()
+        } else if grid {
+            let items = self.render_page_grid(&children, window, cx);
             self.page_keys(items, children.iter().map(|e| e.id.clone()).collect(), window, cx)
+        } else {
+            // 列表的表头跟着顶栏一起浮在玻璃上，行从两者底下滚过
+            let (head, rows) = self.render_page_list(&children, crate::folder_page::LIST_TOP, cx);
+            let top = div().flex_none().flex().flex_col().child(header).child(div().h(px(8.)).flex_none()).child(head);
+            let rows = self.page_keys(rows, children.iter().map(|e| e.id.clone()).collect(), window, cx);
+            return crate::app::glass_page(top, crate::folder_page::LIST_TOP, Some(self.folder_page.folder_list_scroll.0.borrow().base_handle.clone()), rows).into_any_element();
         };
-        div().size_full().flex().flex_col().child(header).when(!grid, |d| d.child(div().h(px(8.)).flex_none())).child(body).into_any_element()
+        crate::app::glass_page(header, HEADER_H, grid.then(|| self.folder_page.folder_grid_scroll.0.borrow().base_handle.clone()), body).into_any_element()
     }
 
     pub(crate) fn folder_row_menu(&self, m: crate::app::RowMenu, cx: &mut Context<Self>) -> Vec<AnyElement> {
@@ -446,7 +472,8 @@ impl Workspace {
         // top-level folder's "…" does
         let page = m.from.as_deref() == Some(crate::folder_page::header::TB_MORE);
         let sub = crate::folder_page::row_sort_sub();
-        let menu = crate::design::Popover::new("folder-row-menu").menu().fit(crate::design::room(pos, m.corner)).w(px(crate::design::menu_w::SM))
+        let room = if m.from.is_some() { crate::design::room(pos, m.corner) } else { crate::design::window_room() };
+        let menu = crate::design::Popover::new("folder-row-menu").menu().fit(room).w(px(crate::design::menu_w::SM))
             .on_mouse_down_out(cx.listener(|w, ev: &MouseDownEvent, _, cx| { if crate::folder_page::in_sort_sub(ev.position) { return } w.row_menu = None; cx.notify(); }))
             .on_mouse_move(self.sort_sub_shut(sub.clone(), cx))
             .keyboard(crate::docmenu::on_ws(cx, |w, cx| { w.row_menu = None; cx.notify(); }))
@@ -458,7 +485,7 @@ impl Workspace {
             // as a page's row menu has it (after 新建, before the rest): its page in a window of its own
             .child(row("fr-tab", "plus", tr("在新标签页中打开", "Open in New Tab")).on_click(cx.listener({ let id = win.clone(); move |w, _, window, cx| { w.row_menu = None; w.open_in_new_tab(&id, true, window, cx) } })))
             .child(row("fr-side", "page-width", tr("在右侧打开", "Open to the Side")).on_click(cx.listener({ let id = win.clone(); move |w, _, window, cx| { w.row_menu = None; w.open_to_side(&id, window, cx) } })))
-            .when(!cfg!(target_family = "wasm"), |d| d.child(row("fr-window", "copy", crate::settings::text("在新窗口中打开")).on_click(cx.listener(move |w, _, window, cx| w.open_in_new_window(win.clone(), window, cx)))))
+            .when(!cfg!(any(target_family = "wasm", mobile)), |d| d.child(row("fr-window", "copy", crate::settings::text("在新窗口中打开")).on_click(cx.listener(move |w, _, window, cx| w.open_in_new_window(win.clone(), window, cx)))))
             // 所有评论 under it (comments.md 6)
             .child(row("fr-comments", "comment", tr("查看评论", "Comments")).on_click(cx.listener(move |w, _, window, cx| w.open_comments_page(Some(cm.clone()), window, cx))))
             .child(row("fr-rename", "pen-line", tr("重命名", "Rename")).on_click(cx.listener(move |w, _, window, cx| w.start_rename(&rename, window, cx))))
@@ -469,7 +496,7 @@ impl Workspace {
             .child(self.folder_sort_row("fr-sort", crate::settings::text("排序"), m.sub, sub.clone(), cx))
             .when_some(self.store.folder_dir(Some(&m.id)).filter(|_| crate::local_folders::can_reveal()), |d, dir| d.child(row("fr-reveal", "folder", crate::local_folders::show_in_files()).on_click(cx.listener(move |w, _, _, cx| { w.row_menu = None; cx.reveal_path(&dir); cx.notify(); }))))
             .children(crate::copy_path::items(&m.id, true, cx))
-            .child(row("fr-delete", "bin", tr("删除", "Delete")).on_click(cx.listener(move |w, _, _, cx| w.ask_delete(&del, cx))));
+            .child(row("fr-delete", "bin", tr("删除", "Delete")).destructive(true).on_click(cx.listener(move |w, _, _, cx| w.ask_delete(&del, cx))));
         let mut out = vec![deferred(anchored().anchor(m.corner).position(pos).snap_to_window_with_margin(px(8.)).child(menu)).with_priority(2).into_any_element()];
         out.extend(self.folder_sort_sub(&m.id, m.sub, sub, cx));
         out

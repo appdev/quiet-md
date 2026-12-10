@@ -1,4 +1,2 @@
 #include "Base.xcconfig"
-// The App Store build talks to the service itself.
-QUIET_CLOUD_API = https:/$()/api.quiet.md
 CARGO_PROFILE = release

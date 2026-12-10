@@ -199,7 +199,7 @@ impl ImageCacheItem {
 
     /// Returns the cached result or subscribes the current view to completion.
     pub fn use_image(&self, window: &Window) -> Option<Result<Arc<RenderImage>, ImageCacheError>> {
-        self.0.use_by(window.current_view())
+        self.0.use_by(window.current_view(), || window.watch_offscreen_resource())
     }
 }
 

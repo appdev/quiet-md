@@ -63,7 +63,10 @@ pub fn write_doc(doc: &Document, original: &str, kind: Kind) -> String { write(d
 fn write(doc: &Document, ours: &str, kind: Kind) -> String {
     if kind == Kind::Xml { return docxml::serialize(doc) }
     let ours = ours.trim_start_matches('\u{feff}');
-    markdown::write_file_with(doc, markdown::front_matter(ours).0, &Options { original: Some(ours), ..Default::default() }).text
+    // the merged 属性 (`merge::merge3` merges them property by property), framed as ours were
+    let front = markdown::front_matter(ours).0;
+    let front = doc.props.as_deref().map_or_else(|| front.to_string(), |yaml| markdown::framed_front(yaml, front));
+    markdown::write_file_with(doc, &front, &Options { original: Some(ours), ..Default::default() }).text
 }
 
 /// The name for the conflict copy of `stem.ext`: `周报（冲突 · iPad · 11-22 14.30）.xml`,
@@ -110,6 +113,16 @@ mod tests {
         whole(merge_file(Some(b), o, t, Kind::Markdown), o, t);
         let (b, o, t) = (xml(&["一"]), b"<p>unclosed".to_vec(), xml(&["二"]));
         whole(merge_file(Some(&b), &o, &t, Kind::Xml), &o, &t);
+    }
+
+    /// Front matter both sides changed merges property by property, as a
+    /// DocxXML page's `<properties>` do: theirs isn't lost under ours.
+    #[test]
+    fn markdown_properties_merge_one_by_one() {
+        let base = b"---\n# c\na: 1\nb: 2\n---\n\ntext\n";
+        let ours = b"---\n# c\na: 9\nb: 2\n---\n\ntext\n";
+        let theirs = b"---\n# c\na: 1\nb: 2\ntags:\n  - x\n---\n\ntext more\n";
+        assert_eq!(String::from_utf8(clean(merge_file(Some(base), ours, theirs, Kind::Markdown))).unwrap(), "---\n# c\na: 9\nb: 2\ntags:\n  - x\n---\n\ntext more\n");
     }
 
     #[test]

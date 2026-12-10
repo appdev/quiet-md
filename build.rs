@@ -15,13 +15,16 @@ fn main() {
     // site's live demo never has it: boards there draw CJK with the fallbacks.
     let web = std::env::var("CARGO_CFG_TARGET_FAMILY").is_ok_and(|f| f.split(',').any(|f| f == "wasm"));
     let xiaolai = std::env::var_os("CARGO_FEATURE_EMBED_XIAOLAI").is_some() && !web;
-    let skip: Vec<&str> = SKIP.iter().copied().chain((!linux).then_some("fonts/emoji/")).chain((!xiaolai).then_some("fonts/excalidraw/Xiaolai-Regular.ttf.zlib")).collect();
+    let desktop = matches!(std::env::var("CARGO_CFG_TARGET_OS").as_deref(), Ok("macos" | "windows" | "linux"));
+    let skip: Vec<&str> = SKIP.iter().copied().chain((!linux).then_some("fonts/emoji/"))
+        .chain((!xiaolai).then_some("fonts/excalidraw/Xiaolai-Regular.ttf.zlib"))
+        .chain((!desktop).then_some("note-picture/")).collect();
     // On the web the heavy files that the first screen doesn't draw (boards' and math's fonts,
     // cover pictures, the large app icon) come after it, in assets-late.bin beside the page
     // (src/assets.rs; web/build.sh copies it from beside the binary).
     let late: &[&str] = if web { LATE } else { &[] };
     // …and so do the guides, which core embeds everywhere else (crates/core/build.rs).
-    let guides: Vec<(String, String)> = if web { [("shared-mock/library", "guides/"), ("shared-mock/library-zh", "guides-zh/")].iter().flat_map(|(dir, prefix)| {
+    let guides: Vec<(String, String)> = if web { [("shared-mock/library", "guides/"), ("shared-mock/library-zh", "guides-zh/"), ("shared-mock/library-zh-tw", "guides-zh-tw/")].iter().flat_map(|(dir, prefix)| {
         let root = Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap()).join(dir);
         println!("cargo:rerun-if-changed={}", root.display());
         let mut files = vec![];
@@ -54,9 +57,9 @@ BEGIN
   BEGIN
     BLOCK "040904B0"
     BEGIN
-      VALUE "FileDescription", "Quiet\0"
+      VALUE "FileDescription", "QingYu\0"
       VALUE "FileVersion", "{version}\0"
-      VALUE "ProductName", "Quiet\0"
+      VALUE "ProductName", "QingYu\0"
       VALUE "ProductVersion", "{version}\0"
       VALUE "OriginalFilename", "quiet_md.exe\0"
     END

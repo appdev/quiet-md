@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build the 开始指南 sample library from shared-mock/guides/src.
 
-usage: python3 shared-mock/guides/build.py [--lang zh] <out_library_dir>
+usage: python3 shared-mock/guides/build.py [--lang zh|zh-TW] <out_library_dir>
 
 Each file in src/ is one document (file name order = reading order): a
 DocxXML .xml, or a Markdown file, 画板 or 数据表 copied as it is (NAMED titles
@@ -20,6 +20,8 @@ Assets under guides/assets are copied to <out>/.assets/guides.
 names, same keys) into shared-mock/library-zh, without .assets: the app
 seeds it with the English library's (`guides.rs`), so its images and covers
 must be ones the English guides bring along too.
+`--lang zh-TW` uses ICU's uconv (Hans-Hant) to build the Traditional Chinese
+documents from the same source into shared-mock/library-zh-tw.
 
 The output is a library in the current format (store::FORMAT, read from
 crates/core/src/store.rs; FORMAT 6, docs/FORMAT.md): folders on disk, each
@@ -28,13 +30,16 @@ relative to the file, and what the files cannot say in .quiet/meta/, as one
 device's shards. That device is DEVICE: the app seeds the library as this
 computer's (`guides.rs`), so a new library opens with nothing to upgrade.
 """
-import datetime as dt, hashlib, json, re, shutil, sqlite3, sys, time, uuid
+import datetime as dt, hashlib, json, os, re, shutil, sqlite3, subprocess, sys, time, uuid
 from pathlib import Path
 
 here = Path(__file__).resolve().parent
 args = sys.argv[1:]
-zh = args[:2] == ["--lang", "zh"]
-if zh: args = args[2:]
+lang = args[1] if args[:1] == ["--lang"] and len(args) > 1 else "en"
+if args[:1] == ["--lang"]: args = args[2:]
+assert lang in ("en", "zh", "zh-TW"), __doc__
+zh = lang != "en"
+traditional = lang == "zh-TW"
 assert len(args) == 1, __doc__
 out = Path(args[0]).resolve()
 NS = uuid.UUID("6f7c1e9a-9d0b-4a51-8c7e-2a1d3b4c5e6f")
@@ -75,12 +80,20 @@ NAMED = ({"md-example": "Markdown 示例", "board-trip": "规划一次旅行", "
 # two top-level folders hand out one id (top_folders.rs, settle_ids). The English keep the ids
 # they always had; libraries seeded with the Chinese ones before 2026-12-03 have the English
 # ids, and the app gives one of two such folders new ids when both are open.
-def guide_id(k): return str(uuid.uuid5(NS, f"zh/{k}" if zh else k))
+def guide_id(k): return str(uuid.uuid5(NS, f"{lang}/{k}" if zh else k))
 ids = {k: guide_id(k) for k, _, _ in KEYS.values()}
 ids.update({k: guide_id(k) for k in FOLDERS})
 files = [p for p in sorted((here / "src" / ("zh" if zh else "")).iterdir()) if p.is_file() and not p.name.startswith(".")]
 ext = {KEYS[p.stem][0]: p.suffix for p in files}
 srcs = {KEYS[p.stem][0]: p.read_bytes() if p.suffix == ".sqlite" else p.read_text() for p in files}
+if traditional:
+    def hant(text):
+        return subprocess.run([os.environ.get("UCONV", "uconv"), "-x", "Hans-Hant"],
+                              input=text, text=True, capture_output=True, check=True).stdout
+    FOLDERS = {k: hant(v) for k, v in FOLDERS.items()}
+    NAMED = {k: hant(v) for k, v in NAMED.items()}
+    srcs = {k: hant(x).replace("-zh.jpg", "-zh-tw.jpg").replace("-zh.pdf", "-zh-tw.pdf")
+            if isinstance(x, str) else x for k, x in srcs.items()}
 def folder(m):
     assert m.group(1) in FOLDERS, f"unknown folder {m.group(1)}"
     return FOLDERS[m.group(1)]

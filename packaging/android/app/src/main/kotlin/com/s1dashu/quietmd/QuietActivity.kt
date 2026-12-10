@@ -7,35 +7,49 @@ import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
 import android.net.ConnectivityManager
 import android.net.Network
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.view.inputmethod.EditorInfo
-import android.os.CancellationSignal
 import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
-import androidx.credentials.CredentialManager
-import androidx.credentials.CustomCredential
-import androidx.credentials.GetCredentialRequest
-import androidx.credentials.GetCredentialResponse
-import androidx.credentials.exceptions.GetCredentialCancellationException
-import androidx.credentials.exceptions.GetCredentialException
-import androidx.credentials.exceptions.NoCredentialException
-import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
-import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import com.google.zxing.integration.android.IntentIntegrator
 import org.holool.gpui.GpuiActivity
 import java.io.File
-import java.util.concurrent.Executors
 
 /**
  * Quiet's Activity: GPUI draws the whole app (vendor/gpui_android's GpuiActivity hosts it); this
- * adds what the Rust side asks the system for (src/android.rs): the device's name, debug launch
- * variables, and Sign in with Google through the system's account sheet (Credential Manager),
- * whose id token goes to Quiet's service as the desktop's does.
+ * adds the device name, debug launch variables, and QingYu QR scanning for the Rust side.
  */
 class QuietActivity : GpuiActivity() {
     override fun nativeLibraryName() = "quiet_md"
 
     private val debuggable get() = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+
+    fun scanQingYu(prompt: String) {
+        runOnUiThread {
+            IntentIntegrator(this).setCaptureActivity(QingYuScanActivity::class.java)
+                .setDesiredBarcodeFormats(IntentIntegrator.QR_CODE)
+                .setBeepEnabled(false).setOrientationLocked(true).setPrompt(prompt).initiateScan()
+        }
+    }
+
+    @Deprecated("The GPUI Activity uses activity results; ZXing shares that host.")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        val scan = IntentIntegrator.parseActivityResult(requestCode, resultCode, data)
+        if (scan == null) {
+            super.onActivityResult(requestCode, resultCode, data)
+            return
+        }
+        val uri = scan.contents?.let(Uri::parse) ?: return
+        if (uri.scheme != "quietmd" || uri.authority != "open" || uri.getQueryParameter("view") != "qingyu-link") {
+            android.widget.Toast.makeText(this, R.string.invalid_qingyu_qr, android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        // 先记下是 App 内扫到的，Rust 收到同一个链接时直接登录，不再询问
+        QuietNative.scanned(uri.toString())
+        onNewIntent(Intent(Intent.ACTION_VIEW, uri))
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -88,42 +102,6 @@ class QuietActivity : GpuiActivity() {
     fun spellAvailable(): Boolean = Spelling.available(applicationContext)
     fun spellCheck(text: String): Array<String> = Spelling.check(applicationContext, text)
 
-    fun hasPlayServices(): Boolean = runCatching { packageManager.getPackageInfo("com.google.android.gms", 0); true }.getOrDefault(false)
-
-    private var signIn: CancellationSignal? = null
-
-    /**
-     * Opens the system's Google account sheet; the answer comes back through QuietNative.google:
-     * the id token, or an error ("cancelled", "unavailable" when there is no Google account
-     * provider on this device, e.g. without Google Play services).
-     */
-    fun googleSignIn(nonce: String) {
-        runOnUiThread {
-            signIn?.cancel()
-            val cancel = CancellationSignal().also { signIn = it }
-            val option = GetSignInWithGoogleOption.Builder(BuildConfig.GOOGLE_SERVER_CLIENT_ID).setNonce(nonce).build()
-            val request = GetCredentialRequest.Builder().addCredentialOption(option).build()
-            CredentialManager.create(this).getCredentialAsync(this, request, cancel, Executors.newSingleThreadExecutor(),
-                object : androidx.credentials.CredentialManagerCallback<GetCredentialResponse, GetCredentialException> {
-                    override fun onResult(result: GetCredentialResponse) {
-                        val c = result.credential
-                        if (c is CustomCredential && c.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
-                            QuietNative.google(GoogleIdTokenCredential.createFrom(c.data).idToken, null)
-                        } else QuietNative.google(null, "unexpected credential ${c.type}")
-                        wake()
-                    }
-                    override fun onError(e: GetCredentialException) {
-                        QuietNative.google(null, when (e) {
-                            is GetCredentialCancellationException -> "cancelled"
-                            is NoCredentialException -> "unavailable"
-                            else -> if (e.type.contains("NO_CREDENTIAL") || e.type.contains("PROVIDER_CONFIGURATION")) "unavailable" else (e.message ?: e.type)
-                        })
-                        wake()
-                    }
-                })
-        }
-    }
-
     /** 分享…: a document (or an export) to the system's share sheet, as iOS's share sheet. */
     override fun openWithSystem(path: String) {
         runOnUiThread {
@@ -141,12 +119,11 @@ class QuietActivity : GpuiActivity() {
         }
     }
 
-    fun cancelGoogleSignIn() { runOnUiThread { signIn?.cancel(); signIn = null } }
 }
 
 private const val TEST_IME = "com.s1dashu.quietmd.TEST_IME"
 
 object QuietNative {
-    @JvmStatic external fun google(idToken: String?, error: String?)
     @JvmStatic external fun online()
+    @JvmStatic external fun scanned(link: String)
 }

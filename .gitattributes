@@ -6,6 +6,8 @@ crates/cli/src/*.md text eol=lf
 crates/cli/src/*.js text eol=lf
 crates/core/src/emoji.tsv text eol=lf
 crates/core/tests/fixtures/board/* text eol=lf
+crates/document/src/emoji.tsv text eol=lf whitespace=-blank-at-eol
+crates/document/tests/fixtures/board/* text eol=lf
 assets/themes/*.css text eol=lf
 packaging/fonts.json text eol=lf
 packaging/update-key.pub text eol=lf

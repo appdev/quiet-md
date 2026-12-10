@@ -1513,6 +1513,11 @@ pub trait PlatformWindow: HasWindowHandle + HasDisplayHandle {
     fn render_to_image(&self, _scene: &Scene) -> Result<RgbaImage> {
         anyhow::bail!("render_to_image not implemented for this platform")
     }
+
+    /// Renders into an independent target of the given physical size.
+    fn render_to_image_at(&self, _scene: &Scene, _size: Size<DevicePixels>) -> Result<RgbaImage> {
+        anyhow::bail!("sized offscreen rendering is unavailable on this platform")
+    }
 }
 
 /// A renderer for headless windows that can produce real rendered output.
@@ -2612,6 +2617,9 @@ pub struct TextInputConfiguration {
     pub suggestions: bool,
     /// The action advertised on a software keyboard's confirm ("enter") key.
     pub input_action: TextInputAction,
+    /// quiet.md: the field takes digits only (a sign-in code): software keyboards show their
+    /// number pad (iOS `UIKeyboardType::NumberPad`, Android `TYPE_CLASS_NUMBER`).
+    pub numeric: bool,
 }
 
 /// Automatic capitalization applied by software keyboards.
@@ -3162,6 +3170,10 @@ pub enum CursorStyle {
     /// A cursor indicating that the operation will result in a context menu
     /// corresponds to the CSS cursor value `context-menu`
     ContextualMenu,
+
+    /// No pointer: the element draws its own in its place (a drawing app's eraser circle)
+    /// corresponds to the CSS cursor value `none` (Linux shows a crosshair)
+    None,
 }
 
 /// A clipboard item that should be copied to the clipboard

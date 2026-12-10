@@ -114,7 +114,8 @@ impl fdl_core::remote::Http for NsHttp {
         // `QUIET_CLOUD_TRACE=1`: each request and how long it took, as on the desktop.
         if std::env::var_os("QUIET_CLOUD_TRACE").is_some() {
             let what = match &r { Ok(x) => x.status.to_string(), Err(e) => e.to_string() };
-            eprintln!("[cloud] {method} {} {what} {} ms", path.split_once("://").map_or("", |(_, p)| p.find('/').map_or("", |i| &p[i..])), t.elapsed().as_millis());
+            let path = path.split_once("://").map_or("", |(_, p)| p.find('/').map_or("", |i| &p[i..]));
+            eprintln!("[cloud] {method} {} {what} {} ms", fdl_core::remote::qingyu::share::trace_path(path), t.elapsed().as_millis());
         }
         r
     }

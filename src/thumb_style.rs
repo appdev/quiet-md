@@ -5,6 +5,16 @@ use crate::editor_theme::{self as theme, Theme};
 use gpui::*;
 
 pub const SCALE: f32 = 0.28;
+thread_local! { static NOW: std::cell::Cell<f32> = const { std::cell::Cell::new(SCALE) }; }
+/// 这一次画缩略图用的比例：平时就是 `SCALE`，宫格开合动画里随纸页大小变（`with_scale`）。
+pub fn scale() -> f32 { NOW.with(|s| s.get()) }
+/// 在 `f` 里按 `s` 画缩略图，画完换回原来的比例。
+pub fn with_scale<R>(s: f32, f: impl FnOnce() -> R) -> R {
+    let was = NOW.with(|c| c.replace(s));
+    let r = f();
+    NOW.with(|c| c.set(was));
+    r
+}
 pub const RADIUS: f32 = 10.;
 // Keep the existing callout's closed border: a focus decoration is a separate
 // quote treatment, not a replacement for a stored border colour.

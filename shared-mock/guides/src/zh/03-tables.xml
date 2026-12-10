@@ -28,7 +28,7 @@
 <h2>两栏做对比</h2><grid><column width-ratio="0.5"><callout emoji="👍" background-color="light-green" border-color="green"><p><b>做得好的地方</b></p><ul><li>本地文件，离线可用</li><li>文档可以自己备份</li><li>原生的书写界面</li></ul></callout></column><column width-ratio="0.5"><callout emoji="🤔" background-color="light-orange" border-color="orange"><p><b>需要提前考虑的地方</b></p><ul><li>多设备同步需要登录账号</li><li>备份需要自己负责</li><li>不能多人同时编辑</li></ul></callout></column></grid>
 <h2>三栏梳理流程</h2><grid><column width-ratio="0.3333"><h3>记录</h3><p>按 <code>⌘ ⇧ N</code> 打开一个新的笔记窗口，把想法记下来。</p></column><column width-ratio="0.3333"><h3>整理</h3><p>把相关页面归到一起，置顶最常用的页面和参考资料。</p></column><column width-ratio="0.3334"><h3>回顾</h3><p>用 <code>⌘ J</code> 搜索，顺着反向引用找到相关笔记。</p></column></grid>
 <h2>调整宽度</h2><p>拖动两栏之间的空隙即可。宽度接近等分或简单比例时，会轻轻吸附上去。</p>
-<grid><column width-ratio="0.3"><p><b>项目</b></p><p><b>周期</b></p><p><b>目标</b></p></column><column width-ratio="0.7"><p>Quiet</p><p>2026 年 10 月至 12 月</p><p>一款安静、可靠的书写工具，让笔记始终掌握在你自己手里</p></column></grid>
+<grid><column width-ratio="0.3"><p><b>项目</b></p><p><b>周期</b></p><p><b>目标</b></p></column><column width-ratio="0.7"><p>轻羽</p><p>2026 年 10 月至 12 月</p><p>一款安静、可靠的书写工具，让笔记始终掌握在你自己手里</p></column></grid>
 <h2>增加或删除栏</h2><ul><li>把指针移到两栏之间，点击加号即可新增一栏，最多十栏。</li><li>清空某一栏的全部内容，这一栏就会被删除。只剩一栏时，分栏会还原成普通的块。</li></ul>
 <h1>行内代码</h1><p>命令、文件名和函数名适合写成行内代码，比如 <code>brew install ripgrep</code> 或 <code>~/.zshrc</code>。输入时用反引号把文字包起来，或者选中文字后按 <code>⌘ ⌃ C</code>。</p>
 <h1>代码块</h1><h2>插入代码块</h2><ul><li>在行首输入三个反引号，再按空格或 Enter。如果在后面写上语言，比如 <code>```python</code>，会直接选好这种语言。</li><li>在斜杠菜单中选择“代码块”，或按 <code>⌘ ⌥ C</code>。</li><li>也可以通过块菜单，把已有的段落转换为代码块。</li></ul>
@@ -79,11 +79,11 @@ ORDER  BY 1;</code></pre>
 }</code></pre>
 <pre lang="bash" caption="备份文档"><code># 给文档打一个带日期的压缩包。
 cd ~/Documents
-tar -czf "Quiet-$(date +%F).tar.gz" "Quiet Notes"</code></pre>
+tar -czf "轻羽-$(date +%F).tar.gz" "Quiet Notes"</code></pre>
 <h2>命名与换行</h2><p>点击代码块上方的描述，可以写上文件名或一句说明。长代码行默认横向滚动；如果更想不滚动就能读完，可以在代码块的控件里打开“自动换行”。</p>
 <pre lang="plaintext" caption="错误日志示例" wrap="true"><code>2026-11-01 09:42:17.381 ERROR [save] 磁盘空间不足（No space left on device）。文档尚未保存，请先清理出一些磁盘空间，然后再重新保存这篇文档。</code></pre>
 <h2>复制与折叠</h2><ul><li>点击复制按钮，会复制整个代码块的内容，不带行号。</li><li>代码块很长时，可以点左侧的三角形把它折叠起来。</li><li>是否显示行号由文档主题决定：Craft、飞书和 Obsidian 显示行号，Notion 不显示。</li></ul>
-<h1>Mermaid 图</h1><p>Mermaid 是一种用几行文字描述图的写法。把代码块的语言设成 Mermaid（或者在行首输入 <code>```mermaid</code> 再按空格），Quiet 就会把代码画成图。改图就是改文字：不用拖方框，也不用对齐箭头。</p>
+<h1>Mermaid 图</h1><p>Mermaid 是一种用几行文字描述图的写法。把代码块的语言设成 Mermaid（或者在行首输入 <code>```mermaid</code> 再按空格），轻羽就会把代码画成图。改图就是改文字：不用拖方框，也不用对齐箭头。</p>
 <pre lang="mermaid"><code>flowchart LR
   A[写作] --&gt; B{写好了？}
   B -- 是 --&gt; C[发布]
@@ -109,7 +109,7 @@ tar -czf "Quiet-$(date +%F).tar.gz" "Quiet Notes"</code></pre>
 <h2>常用的几种</h2><h3>时序图</h3><p>谁和谁之间按什么顺序来回传递消息：</p>
 <pre lang="mermaid"><code>sequenceDiagram
   participant U as 我
-  participant Q as Quiet
+  participant Q as 轻羽
   U-&gt;&gt;Q: 打开一篇笔记
   Q--&gt;&gt;U: 显示内容
   U-&gt;&gt;Q: 输入文字
@@ -130,7 +130,7 @@ tar -czf "Quiet-$(date +%F).tar.gz" "Quiet Notes"</code></pre>
   "整理" : 25</code></pre>
 <h3>思维导图</h3><p>用缩进表示层级，往右缩进一层就是下一级：</p>
 <pre lang="mermaid"><code>mindmap
-  root((Quiet))
+  root((轻羽))
     写
       段落
       表格

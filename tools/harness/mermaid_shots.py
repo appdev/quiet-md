@@ -4,7 +4,7 @@ while the caret is in it, and a wide flowchart in a narrow window.
 
 Build with --release --features devtools, then run this file. FDL_BIN selects
 another build; MERMAID_CASES selects comma-separated cases (light, dark,
-narrow). Libraries, scripts and screenshots stay in a temporary directory,
+narrow, viewer). Libraries, scripts and screenshots stay in a temporary directory,
 printed at the end; each run quits the app.
 """
 import html
@@ -91,6 +91,15 @@ def case_narrow():
     for w in (1300, 640):
         f = run(f"narrow-{w}", doc("Diagrams", [wide]), "wait 2500\nshot narrow\n", size=(w, 1100))
         print("shot:", f / "narrow.png")
+
+
+def case_viewer():
+    """The diagram opened larger: hovered (the expand button), opened, zoomed in, then Esc."""
+    steps = ("wait 2500\nmove 600 330\nwait 400\nshot hover\nclick 1003 346\nwait 800\nshot open\n"
+             + "key up\n" * 4 + "wait 600\nshot zoomed\ndown 550 400\ndragto 350 300\nup 350 300\nwait 400\nshot panned\n"
+             + "key escape\nwait 600\nshot closed\n")
+    f = run("viewer", doc("Diagrams", [DIAGRAMS[0]]), steps, size=(1100, 800))
+    print("shots:", f)
 
 
 CASES = {n[5:]: f for n, f in globals().items() if n.startswith("case_")}

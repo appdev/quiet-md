@@ -1,4 +1,4 @@
-<h1 align="center">Quiet</h1>
+<h1 align="center">QingYu</h1>
 
 <p align="center">
   <b>빠르고 조용한, 내 컴퓨터에 있는 노트.</b><br>
@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/s1dashu/quiet-md/releases/latest"><img src="https://img.shields.io/github/v/release/s1dashu/quiet-md?label=release&color=2f6feb" alt="최신 릴리스"></a>
+  <a href="https://github.com/appdev/QingYu/releases/latest"><img src="https://img.shields.io/github/v/release/appdev/QingYu?label=release&color=2f6feb" alt="최신 릴리스"></a>
   <a href="https://github.com/s1dashu/quiet-md/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/s1dashu/quiet-md/ci.yml?branch=main&event=schedule&label=CI" alt="CI 상태"></a>
   <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-lightgrey" alt="macOS, Windows, Linux 지원">
   <img src="https://img.shields.io/badge/built%20with-Rust%20%2B%20GPUI-dea584?logo=rust" alt="Rust와 GPUI로 제작">
@@ -19,15 +19,15 @@
 </p>
 
 <p align="center">
-  <a href="https://download.quiet.md/latest/quiet-md-macos-arm64.dmg"><img src="../../docs/images/download-macos.svg" height="56" alt="macOS용 다운로드"></a>
+  <a href="https://qynotes.com/#download"><img src="../../docs/images/download-macos.svg" height="56" alt="macOS용 다운로드"></a>
   &nbsp;
-  <a href="https://download.quiet.md/latest/quiet-md-windows-x64-setup.exe"><img src="../../docs/images/download-windows.svg" height="56" alt="Windows용 다운로드"></a>
+  <a href="https://qynotes.com/#download"><img src="../../docs/images/download-windows.svg" height="56" alt="Windows용 다운로드"></a>
   &nbsp;
-  <a href="https://download.quiet.md/latest/quiet-md-x86_64.AppImage"><img src="../../docs/images/download-linux.svg" height="56" alt="Linux용 다운로드"></a>
+  <a href="https://qynotes.com/#download"><img src="../../docs/images/download-linux.svg" height="56" alt="Linux용 다운로드"></a>
 </p>
 
 <p align="center">
-  <a href="https://quiet.md/?lang=en"><b>웹사이트</b></a> ·
+  <a href="https://qynotes.com/en/"><b>웹사이트</b></a> ·
   <a href="#다운로드"><b>다운로드</b></a> ·
   <a href="#기능">기능</a> ·
   <a href="#성능">성능</a> ·
@@ -35,15 +35,15 @@
 </p>
 
 <p align="center">
-  <img src="../../docs/images/readme-home.webp" width="100%" alt="픽셀 아트 초원을 배경으로 한 Quiet. 왼쪽 사이드바에 폴더가 있고, 최상위 폴더 페이지에서는 각 폴더가 그림이 든 노트 카드 묶음으로 보입니다.">
+  <img src="../../docs/images/readme-home.webp" width="100%" alt="픽셀 아트 초원을 배경으로 한 QingYu. 왼쪽 사이드바에 폴더가 있고, 최상위 폴더 페이지에서는 각 폴더가 그림이 든 노트 카드 묶음으로 보입니다.">
 </p>
 
 > [!NOTE]
-> Quiet은 **베타** 단계이며 빠르게 바뀌고 있습니다. 버그를 발견했거나 아이디어가 있다면 [이슈를 남겨 주세요](https://github.com/s1dashu/quiet-md/issues). 지금은 PR을 검토할 여력이 부족해 풀 리퀘스트보다 이슈를 권장합니다.
+> QingYu는 **베타** 단계이며 빠르게 바뀌고 있습니다. 버그를 발견했거나 아이디어가 있다면 [이슈를 남겨 주세요](https://github.com/s1dashu/quiet-md/issues). 지금은 PR을 검토할 여력이 부족해 풀 리퀘스트보다 이슈를 권장합니다.
 
-## Quiet을 쓰는 이유
+## QingYu를 쓰는 이유
 
-**📁 노트는 그냥 파일입니다.** 계정도 클라우드도 없고, 기본적으로 네트워크로 아무것도 보내지 않습니다(선택 사항인 업데이트 확인, 앱과 명령줄 도구 `quiet`가 하루에 한 번 보내는 익명 사용 횟수(앱을 연 횟수 같은 횟수만 보내며 ‘설정 › 네트워크 및 개인정보 › 익명 사용 통계’에서 끌 수 있음), 화이트보드에 한중일 손글씨 글꼴이 처음 필요할 때나 내려받을 수 있는 문서 글꼴을 고를 때 받는 글꼴 파일 제외). 사이드바의 폴더는 모두 디스크에 있는 진짜 폴더이고, 노트는 각각 제목으로 이름 붙은 파일입니다. Markdown은 `.md`, 서식 있는 문서는 `.xml`입니다. iCloud, Git 등 원하는 방법으로 동기화하세요. Quiet을 그만 써도 파일은 그 자리에 그대로 있습니다.
+**📁 노트는 그냥 파일입니다.** 계정도 클라우드도 없고, 기본적으로 네트워크로 아무것도 보내지 않습니다(선택 사항인 업데이트 확인, 앱과 명령줄 도구 `quiet`가 하루에 한 번 보내는 익명 사용 횟수(앱을 연 횟수 같은 횟수만 보내며 ‘설정 › 네트워크 및 개인정보 › 익명 사용 통계’에서 끌 수 있음), 화이트보드에 한중일 손글씨 글꼴이 처음 필요할 때나 내려받을 수 있는 문서 글꼴을 고를 때 받는 글꼴 파일 제외). 사이드바의 폴더는 모두 디스크에 있는 진짜 폴더이고, 노트는 각각 제목으로 이름 붙은 파일입니다. Markdown은 `.md`, 서식 있는 문서는 `.xml`입니다. iCloud, Git 등 원하는 방법으로 동기화하세요. QingYu를 그만 써도 파일은 그 자리에 그대로 있습니다.
 
 **⚡ 네이티브라서 빠릅니다.** 인터페이스 전체를 Rust와 [GPUI](https://www.gpui.rs/)가 GPU로 그립니다. Electron도 WebView도 없습니다. 100만 자짜리 노트에서도 입력은 프레임당 약 5 ms이고, 120 Hz 디스플레이가 한 프레임에 주는 시간은 8.3 ms입니다.
 
@@ -54,7 +54,7 @@
 ### 쓰기
 
 <p align="center">
-  <img src="../../docs/images/readme-write.webp" width="100%" alt="Quiet에서 연 긴 노트. 제목, 인라인 수식, 이온 농도 표가 있습니다.">
+  <img src="../../docs/images/readme-write.webp" width="100%" alt="QingYu에서 연 긴 노트. 제목, 인라인 수식, 이온 농도 표가 있습니다.">
 </p>
 
 제목, 목록, 할 일, 인용, 콜아웃, 단 나누기, 셀 병합이 되는 표, 구문 강조 코드, LaTeX 수식, 이미지, 파일, 커버. 쓰는 동안 Markdown 단축 입력이 동작하고, 나머지는 `/` 메뉴에 있습니다. 다른 노트를 멘션하면 링크가 되고, 그 노트에는 백링크가 표시됩니다. 데이터베이스는 단일 선택, 날짜, 숫자, 수식, 조회, 관계 등의 필드로 기록을 담고, 보기마다 필터·정렬·그룹을 쓸 수 있으며, ‘노트’ 열의 각 칸은 진짜 노트입니다. ‘…’ 메뉴에는 집중 모드와 타자기 모드가 있고, ⌘⇧F로 문단 집중을 켤 수 있으며, ‘보기’ › ‘확대’는 본문만 키웁니다.
@@ -62,7 +62,7 @@
 ### 그리기
 
 <p align="center">
-  <img src="../../docs/images/readme-board.webp" width="100%" alt="Quiet의 보드. 이미지와 지도가 손글씨 라벨, 상자, 연결 화살표와 함께 배치되어 있습니다.">
+  <img src="../../docs/images/readme-board.webp" width="100%" alt="QingYu의 보드. 이미지와 지도가 손글씨 라벨, 상자, 연결 화살표와 함께 배치되어 있습니다.">
 </p>
 
 보드는 Excalidraw에서 이식한 화이트보드입니다. 도형, 계속 붙어 있는 화살표, 자유 그리기, 텍스트, 스티커 메모, 프레임, 이미지. 노트 안에 넣거나, excalidraw.com에서 열리는 `.excalidraw` 파일로 따로 둘 수 있습니다. 트랙패드 핀치로 확대·축소되고, 도형 10,000개가 있는 보드도 부드럽게 움직입니다.
@@ -106,25 +106,25 @@
 ## 다운로드
 
 <p align="center">
-  <a href="https://download.quiet.md/latest/quiet-md-macos-arm64.dmg"><img src="../../docs/images/download-macos.svg" height="56" alt="macOS용 다운로드"></a>
+  <a href="https://qynotes.com/#download"><img src="../../docs/images/download-macos.svg" height="56" alt="macOS용 다운로드"></a>
   &nbsp;
-  <a href="https://download.quiet.md/latest/quiet-md-windows-x64-setup.exe"><img src="../../docs/images/download-windows.svg" height="56" alt="Windows용 다운로드"></a>
+  <a href="https://qynotes.com/#download"><img src="../../docs/images/download-windows.svg" height="56" alt="Windows용 다운로드"></a>
   &nbsp;
-  <a href="https://download.quiet.md/latest/quiet-md-x86_64.AppImage"><img src="../../docs/images/download-linux.svg" height="56" alt="Linux용 다운로드"></a>
+  <a href="https://qynotes.com/#download"><img src="../../docs/images/download-linux.svg" height="56" alt="Linux용 다운로드"></a>
 </p>
 
 | 플랫폼 | 패키지 | 요구 사항 |
 |---|---|---|
-| **macOS**(Apple Silicon) | [quiet-md-macos-arm64.dmg](https://download.quiet.md/latest/quiet-md-macos-arm64.dmg) | macOS 13 이상 |
-| **Windows**(x64) | [quiet-md-windows-x64-setup.exe](https://download.quiet.md/latest/quiet-md-windows-x64-setup.exe) | Windows 10 버전 1809 이상 |
-| **Linux**(x86_64, 실험적) | [quiet-md-x86_64.AppImage](https://download.quiet.md/latest/quiet-md-x86_64.AppImage) | glibc 2.35 이상(Ubuntu 22.04 이상) |
-| **macOS**(Intel) | [quiet-md-macos-x86_64.dmg](https://download.quiet.md/latest/quiet-md-macos-x86_64.dmg) | macOS 13 이상 |
+| **macOS**(Apple Silicon) | [quiet-md-macos-arm64.dmg](https://qynotes.com/#download) | macOS 13 이상 |
+| **Windows**(x64) | [quiet-md-windows-x64-setup.exe](https://qynotes.com/#download) | Windows 10 버전 1809 이상 |
+| **Linux**(x86_64, 실험적) | [quiet-md-x86_64.AppImage](https://qynotes.com/#download) | glibc 2.35 이상(Ubuntu 22.04 이상) |
+| **macOS**(Intel) | [quiet-md-macos-x86_64.dmg](https://qynotes.com/#download) | macOS 13 이상 |
 
-- **macOS**: `.dmg`를 열고 Quiet을 옆의 응용 프로그램 바로 가기로 끌어다 놓은 뒤, 응용 프로그램 폴더에서 엽니다. 앱과 디스크 이미지는 Apple의 서명과 공증을 받았습니다. Releases 페이지의 `.zip`은 같은 앱이며, 앱 내 업데이트가 내려받는 파일입니다. Homebrew로도 설치할 수 있습니다: `brew install --cask quiet-md` (`quiet`도 PATH에 들어갑니다).
+- **macOS**: `.dmg`를 열고 QingYu를 옆의 응용 프로그램 바로 가기로 끌어다 놓은 뒤, 응용 프로그램 폴더에서 엽니다. 앱과 디스크 이미지는 Apple의 서명과 공증을 받았습니다. Releases 페이지의 `.zip`은 같은 앱이며, 앱 내 업데이트가 내려받는 파일입니다. Homebrew로도 설치할 수 있습니다: `brew install --cask quiet-md` (`quiet`도 PATH에 들어갑니다).
 - **Windows**: 설치 프로그램을 실행합니다. 기본적으로 현재 사용자에게만 설치되며, 제거해도 노트는 지워지지 않습니다. 처음 실행할 때 SmartScreen 창이 뜨면 **추가 정보 → 실행**을 누르세요.
 - **Linux**(실험적): `chmod +x quiet-md-*.AppImage` 후 실행합니다. FUSE가 없으면 `--appimage-extract-and-run`을 붙이세요. AppImage 0.1.10부터는 앱 안에서 업데이트할 수 있고, 그 이전 Linux 버전은 한 번 직접 설치해야 합니다. 직접 써 보는 테스트는 지금까지 Wayland의 Omarchy에서만 했습니다. 자세한 내용은 [Linux 안내](../../CONTRIBUTING.md#linux-experimental)를 참고하세요.
 
-[quiet.md](https://quiet.md/?lang=en)에서도 내려받을 수 있습니다. 모든 릴리스와 SHA-256 체크섬은 [GitHub Releases](https://github.com/s1dashu/quiet-md/releases)에 있습니다.
+[quiet.md](https://qynotes.com/en/)에서도 내려받을 수 있습니다. 모든 릴리스와 SHA-256 체크섬은 [GitHub Releases](https://github.com/appdev/QingYu/releases)에 있습니다.
 
 처음 실행하면 도큐멘트의 **Quiet Notes** 폴더(이전 버전이 만든 `Quiet.md` 폴더가 있으면 그 폴더)가 바로 열리고, 그 안에 **Getting started** 가이드가 들어 있습니다. 주요 기능을 10분 만에 둘러보는 안내입니다. 이미 있는 노트는 덮어쓰지 않습니다. 다른 폴더 추가나 다른 앱의 노트 가져오기는 언제든 파일 메뉴에서 할 수 있습니다.
 
@@ -150,7 +150,7 @@
 
 ## 기여자
 
-Quiet을 함께 만들어 주신 모든 분께 감사드립니다. 이슈를 환영합니다. 지금은 풀 리퀘스트보다 이슈를 권장합니다. 빌드, 테스트, 코드 규칙은 [CONTRIBUTING.md](../../CONTRIBUTING.md)에 있습니다.
+QingYu를 함께 만들어 주신 모든 분께 감사드립니다. 이슈를 환영합니다. 지금은 풀 리퀘스트보다 이슈를 권장합니다. 빌드, 테스트, 코드 규칙은 [CONTRIBUTING.md](../../CONTRIBUTING.md)에 있습니다.
 
 [![기여자](https://raw.githubusercontent.com/s1dashu/quiet-md/contributors-assets/docs/images/contributors.svg?v=1)](https://github.com/s1dashu/quiet-md/graphs/contributors)
 
@@ -162,13 +162,14 @@ WeChat 사용자는 아래 QR 코드를 스캔해 사용자 그룹에 참여할 
 
 ## 최근 업데이트
 
-- **0.2.4**(12월 8일): 탭과 분할 화면, 댓글, 맞춤법 검사, 문서 정보 줄, Markdown 속성, 사진 메이슨리 보기. 첫 동기화가 몇 배 빨라졌고, 이메일 코드나 Apple로 로그인할 수 있으며, 동기화 문제를 여럿 고쳤습니다.
+- **0.2.4**(12월 9일): 탭과 분할 화면, 댓글, 맞춤법 검사, 문서 정보 줄, Markdown 속성, 사진 메이슨리 보기. 첫 동기화가 몇 배 빨라졌고, 이메일 코드나 Apple로 로그인할 수 있으며, 동기화 문제를 여럿 고쳤습니다.
   - **탭과 분할 화면**: ⌘T로 새 탭, ⌘W로 닫기, ⇧⌘T로 다시 열기. 탭이나 사이드바의 페이지를 창 가장자리로 끌면 좌우나 위아래로 분할. ⌘ 클릭이나 가운데 클릭은 뒤쪽 탭으로 엽니다. 머리글의 +는 새로 만들기 메뉴를 열고, 타자기 모드는 ⌃⌘T로 옮겼습니다.
   - **댓글**: 텍스트, 블록, 페이지 전체에(⌘⌥M). 본문 오른쪽 열에 놓이며 답글, 반응, @ 멘션, 해결이 가능합니다. 폴더의 '댓글'에서 모두 봅니다. Markdown 파일은 그대로 두고 댓글도 동기화됩니다.
   - **동기화**: 노트 1,000개의 첫 업로드가 약 70초에서 약 20초로, 다운로드는 약 10초. 이메일 코드나 Apple로 로그인. '저장 공간 관리'로 클라우드 공간 확보. PAC, SOCKS 프록시 뒤에서도 로그인(설정 › 네트워크 및 개인정보 › 프록시). 폴더 어디에 있든 사진과 PDF, 빈 폴더, 이름을 바꾼 최상위 폴더도 동기화됩니다.
   - **쓰기**: 시스템 맞춤법·문법 검사. 제목 아래에 만든 시각과 수정 시각. front matter를 속성 패널로 편집. Markdown 참조 링크(#598).
   - **폴더와 표**: 사진 폴더의 메이슨리 보기. 표의 열이나 데이터 표의 필드마다 줄 바꿈 끄기. WPS나 Excel에서 복사한 셀은 표로 붙여넣기. SiYuan 데이터베이스를 데이터 표로 가져오기.
   - **그 밖에**: 코드 프로젝트를 추가할 때 더 묻지 않습니다. 머리글의 초록색 업데이트 버튼. 문서 메뉴의 '경로 복사'. Windows에서 표 첨부 파일 열기(#596)와 오른쪽에서 왼쪽으로 쓰는 제목의 어순(#597)을 고쳤습니다.
+  - **Android(베타)**: 서명된 arm64 APK를 처음으로 제공합니다. 릴리스 페이지에서 내려받을 수 있고, 같은 계정으로 동기화됩니다.
 - **0.2.3**(12월 5일): 데스크톱에서 Google 계정으로 동기화에 로그인하지 못하던 문제(0.2.2)를 고쳤습니다.
 - **0.2.2**(12월 5일): 기기 간 동기화(베타), Vim 모드, 병음 검색, 양쪽 정렬과 첫 줄 들여쓰기, 폴더마다 다른 정렬, 키보드만으로 조작, Mermaid 다이어그램의 귀환. 쉴 때는 CPU를 거의 쓰지 않고, Markdown 파일과 Obsidian 보관소를 훨씬 충실하게 지킵니다.
 - **0.2.1**(12월 1일): 앱 이름이 Quiet로 바뀌고, 큰 라이브러리에서 메모리를 훨씬 덜 쓰고 더 매끄러워졌으며, 0.2.0 이후 제보된 문제를 많이 고쳤습니다.
@@ -188,7 +189,7 @@ WeChat 사용자는 아래 QR 코드를 스캔해 사용자 그룹에 참여할 
 - **0.1.2**(11월 4일): macOS 표준 메뉴와 단축키, Dock 아이콘으로 창 다시 열기.
 - **0.1.1**(11월 3일): 첫 Windows x64 릴리스.
 
-버전별 전체 릴리스 노트는 [Releases](https://github.com/s1dashu/quiet-md/releases)에 있습니다.
+버전별 전체 릴리스 노트는 [Releases](https://github.com/appdev/QingYu/releases)에 있습니다.
 
 ## 라이선스
 

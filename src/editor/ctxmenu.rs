@@ -174,6 +174,14 @@ fn turn_items() -> impl Iterator<Item = (usize, &'static TurnItem)> {
 }
 
 impl Editor {
+    /// 删除评论, on commented words: the thread under the right-click gone (撤销 in its toast).
+    fn ctx_comment_row(&self, cx: &Context<Self>) -> Option<MenuItem> {
+        let id = self.cm.ctx_thread.clone()?;
+        Some(danger_act(cx, "ctx-del-comment", "trash-2", crate::settings::tr("删除评论", "Delete comment"), move |e, window, cx| {
+            e.delete_thread(&id, None, window, cx);
+        }))
+    }
+
     /// The right-click menu at `pos` (page coordinates).
     pub(super) fn ctx_menu(&self, pos: Point<Pixels>, kind: CtxKind, sub: Option<CtxSub>, cx: &mut Context<Self>) -> Option<AnyElement> {
         let mut p = Panel::new();
@@ -196,7 +204,9 @@ impl Editor {
                     .rule()
                     .push(fire_row(cx, "ctx-link", "link", crate::settings::text("插入链接"), k::Link))
                     .push(fire_row(cx, "ctx-code", "code", crate::settings::text("行内代码"), k::InlineCode))
-                    .push(fire_row(cx, "ctx-comment", "comment", crate::settings::text("评论"), k::AddComment))
+                    .push(fire_row(cx, "ctx-comment", "comment", crate::settings::text("评论"), k::AddComment));
+                if let Some(r) = self.ctx_comment_row(cx) { p = p.push(r) }
+                p = p
                     .push(
                         danger_row("ctx-delete", "trash-2", crate::settings::text("删除"))
                             .on_mouse_move(hover(None, cx))
@@ -212,6 +222,7 @@ impl Editor {
                         .push(fire_row(cx, "ctx-comment", "comment", crate::settings::text("评论"), k::AddComment));
                 }
                 p = p.push(fire_row(cx, "ctx-all", "batch", crate::settings::text("全选"), k::SelectAll));
+                if let Some(r) = self.ctx_comment_row(cx) { p = p.rule().push(r) }
             }
             CtxKind::Caret | CtxKind::Title => {
                 p = p
@@ -229,6 +240,7 @@ impl Editor {
                         .when(!self.markdown, |p| p.push(sub_row(cx, "ctx-align", "align-left", crate::settings::text("对齐"), CtxSub::Align, sub == Some(CtxSub::Align))))
                         .push(fire_row(cx, "ctx-up", "caret-up", crate::settings::text("上移块"), k::MoveBlockUp))
                         .push(fire_row(cx, "ctx-down", "caret-down", crate::settings::text("下移块"), k::MoveBlockDown));
+                    if let Some(r) = self.ctx_comment_row(cx) { p = p.rule().push(r) }
                 }
             }
             CtxKind::Cell { block, row, col } => {

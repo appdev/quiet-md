@@ -29,6 +29,8 @@ struct FolderList {
     /// `roots` in builds before the rename (`roots.json`).
     #[serde(default, alias = "roots")]
     folders: Vec<TopFolderEntry>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    workspaces: Vec<TopFolderEntry>,
 }
 
 /// An open top-level folder: its library, or why it could not be opened (an unplugged
@@ -85,6 +87,8 @@ pub enum RenameError {
 #[derive(Default)]
 pub struct TopFolders {
     pub folders: Vec<TopFolder>,
+    /// Desktop workspaces that are remembered without opening their stores.
+    workspaces: Option<Vec<TopFolderEntry>>,
     /// Which top-level folder each id is in, as of the last `list`.
     owner: HashMap<String, std::sync::Arc<str>>,
     /// `QUIET_MD_HOME`: one top-level folder, nothing remembered.
@@ -198,14 +202,34 @@ impl TopFolders {
 
     /// The top-level folders as last left, opened, with the files opened on their own before (`loose`).
     pub fn load() -> Self {
-        let (entries, fixed) = Self::entries();
+        Self::load_mode(false)
+    }
+
+    pub fn load_workspace() -> Self {
+        Self::load_mode(true)
+    }
+
+    fn load_mode(workspace: bool) -> Self {
+        let (mut entries, fixed) = Self::entries();
         let first = !fixed && !Self::list_file().fs_exists();
+        let migrate = workspace && entries.len() > 1;
+        let workspaces = workspace.then(|| {
+            let mut saved = if fixed { Vec::new() } else { Self::saved_workspaces() };
+            saved.extend(entries.drain(1.min(entries.len())..));
+            saved
+        });
         let mut tops = Self::open(entries, fixed);
+        tops.workspaces = workspaces;
         if !fixed && Store::is_library(&Self::loose_dir()) { let _ = tops.loose_store(); }
         // The first run here, or the first after the rename: the list is written under its name now.
         // The old file stays as it was: a way back, and what older builds read.
-        if first && (!tops.folders.is_empty() || Self::old_list_file().is_some_and(|p| p.fs_exists())) { let _ = tops.save(); }
+        if migrate || first && (!tops.folders.is_empty() || Self::old_list_file().is_some_and(|p| p.fs_exists())) { let _ = tops.save(); }
         tops
+    }
+
+    fn saved_workspaces() -> Vec<TopFolderEntry> {
+        crate::vfs::read(&Self::list_file()).ok().and_then(|b| serde_json::from_slice::<FolderList>(&b).ok())
+            .map_or_else(Vec::new, |f| f.workspaces.into_iter().map(|e| TopFolderEntry { path: crate::paths::rehome(e.path), ..e }).collect())
     }
 
     /// Top-level folder `key` on the list, last; a `newcomer` (added while the others are open,
@@ -229,7 +253,8 @@ impl TopFolders {
 
     pub fn save(&self) -> Result<()> {
         if self.fixed { return Ok(()); }
-        let f = FolderList { v: 1, folders: self.folders.iter().map(|r| TopFolderEntry { key: r.key.clone(), path: r.path.clone(), bookmark: None, added: 0 }).collect() };
+        let workspaces = self.workspaces.clone().unwrap_or_else(Self::saved_workspaces);
+        let f = FolderList { v: 1, folders: self.folders.iter().map(|r| TopFolderEntry { key: r.key.clone(), path: r.path.clone(), bookmark: None, added: 0 }).collect(), workspaces };
         let path = Self::list_file();
         crate::vfs::create_dir_all(path.parent().unwrap())?;
         crate::store::write_atomic(&path, &serde_json::to_vec_pretty(&f)?)?;
@@ -249,11 +274,32 @@ impl TopFolders {
 
     /// Open folder `dir` as a new top-level folder at the end; its key.
     pub fn add(&mut self, dir: &Path) -> std::result::Result<String, AddError> {
+        if self.workspaces.is_some() { return self.switch_workspace(dir); }
         let dir = self.check(dir)?;
         let key = new_key();
         let store = Store::open_top_folder_as(&dir, &key).map_err(|e| AddError::Other(e.to_string()))?;
         self.push(key.clone(), dir, Ok(store), true);
         self.save().map_err(|e| AddError::Other(e.to_string()))?;
+        Ok(key)
+    }
+
+    /// Open the replacement before committing the selection. On failure the previous store stays open.
+    pub fn switch_workspace(&mut self, dir: &Path) -> std::result::Result<String, AddError> {
+        let dir = self.check(dir)?;
+        let mut workspaces = self.workspaces.as_ref().expect("desktop workspace").clone();
+        let key = workspaces.iter().position(|e| canonical(&e.path) == dir)
+            .map_or_else(new_key, |i| workspaces.remove(i).key);
+        let store = Store::open_top_folder_as(&dir, &key).map_err(|e| AddError::Other(e.to_string()))?;
+        workspaces.extend(self.folders.iter().map(|r| TopFolderEntry { key: r.key.clone(), path: r.path.clone(), bookmark: None, added: 0 }));
+        let old = std::mem::replace(&mut self.folders, vec![TopFolder { key: key.clone(), path: dir, store: Some(store), error: None }]);
+        let parked = self.workspaces.replace(workspaces);
+        if let Err(e) = self.save() {
+            self.folders = old;
+            self.workspaces = parked;
+            return Err(AddError::Other(e.to_string()));
+        }
+        self.owner.clear();
+        self.seen.clear();
         Ok(key)
     }
 
@@ -790,6 +836,21 @@ mod tests {
         assert_eq!(ids.len(), list.len(), "no id in two top-level folders");
         let (la, lb) = (tops.folders[0].store.as_ref().unwrap().library_id(), tops.folders[1].store.as_ref().unwrap().library_id());
         assert!(!la.is_empty() && la != lb, "the copy is a library of its own");
+    }
+
+    #[test]
+    fn workspace_switch_keeps_the_folder_keys_and_the_previous_store_on_failure() {
+        let (a, b) = (dir("workspace-a"), dir("workspace-b"));
+        let mut tops = TopFolders { fixed: true, workspaces: Some(vec![]), ..Default::default() };
+        let ka = tops.add(&a).unwrap();
+        let id = tops.store(&ka).unwrap().create_from(&doc("in A")).unwrap();
+        let kb = tops.switch_workspace(&b).unwrap();
+        assert_eq!(tops.folders.len(), 1);
+        assert!(tops.store(&ka).is_none());
+        assert!(tops.switch_workspace(&b.join("unavailable")).is_err());
+        assert_eq!(tops.first().unwrap().key, kb);
+        assert_eq!(tops.switch_workspace(&a).unwrap(), ka);
+        assert!(tops.list().iter().any(|entry| entry.id == id));
     }
 
     #[test]

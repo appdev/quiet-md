@@ -1,0 +1,231 @@
+CursorStyle::None (no pointer, for an element that draws its own) on every platform; Windows draws OpenHand / ClosedHand from SVG instead of falling back to the arrow
+
+diff --git a/crates/gpui/src/platform.rs b/crates/gpui/src/platform.rs
+index b4dae936586fbae4e1ba1767cc01c56e0fe35f74..66e59a98300b4bbb5906c263a3c6eb731a6ec15b 100644
+--- a/crates/gpui/src/platform.rs
++++ b/crates/gpui/src/platform.rs
+@@ -3162,6 +3162,10 @@ pub enum CursorStyle {
+     /// A cursor indicating that the operation will result in a context menu
+     /// corresponds to the CSS cursor value `context-menu`
+     ContextualMenu,
++
++    /// No pointer: the element draws its own in its place (a drawing app's eraser circle)
++    /// corresponds to the CSS cursor value `none` (Linux shows a crosshair)
++    None,
+ }
+ 
+ /// A clipboard item that should be copied to the clipboard
+diff --git a/crates/gpui_linux/src/linux/platform.rs b/crates/gpui_linux/src/linux/platform.rs
+index 1c087c8fc847589701bb6287eef3ff216b3d9700..02cb54c296334ba8df6b0e656ea5cff1c71027fc 100644
+--- a/crates/gpui_linux/src/linux/platform.rs
++++ b/crates/gpui_linux/src/linux/platform.rs
+@@ -1388,6 +1388,8 @@ pub(super) fn cursor_style_to_icon_names(style: CursorStyle) -> &'static [&'stat
+         CursorStyle::DragLink => &["alias"],
+         CursorStyle::DragCopy => &["copy"],
+         CursorStyle::ContextualMenu => &["context-menu"],
++        // cursor themes have no blank cursor; the crosshair marks the point instead
++        CursorStyle::None => &["crosshair", "cross"],
+     }
+ }
+ 
+diff --git a/crates/gpui_linux/src/linux/wayland.rs b/crates/gpui_linux/src/linux/wayland.rs
+index cbc962bcffe742c4a2f7ba84906eaf68aa3ff77d..3a3429c8209005d480ae8311dfb5c91159e2b139 100644
+--- a/crates/gpui_linux/src/linux/wayland.rs
++++ b/crates/gpui_linux/src/linux/wayland.rs
+@@ -38,5 +38,7 @@ pub(super) fn to_shape(style: CursorStyle) -> Shape {
+         CursorStyle::DragLink => Shape::Alias,
+         CursorStyle::DragCopy => Shape::Copy,
+         CursorStyle::ContextualMenu => Shape::ContextMenu,
++        // hiding takes `wl_pointer.set_cursor` with no surface; the crosshair marks the point instead
++        CursorStyle::None => Shape::Crosshair,
+     }
+ }
+diff --git a/crates/gpui_macos/src/window.rs b/crates/gpui_macos/src/window.rs
+index 9a0e5a62378cc22c1ebd03ae3ef69287db85af47..fd6b8afe80be070b41a316956674d9007d9de05e 100644
+--- a/crates/gpui_macos/src/window.rs
++++ b/crates/gpui_macos/src/window.rs
+@@ -2769,10 +2769,29 @@ pub(crate) unsafe fn native_cursor(style: CursorStyle) -> *mut AnyObject {
+             CursorStyle::DragLink => msg_send![class!(NSCursor), dragLinkCursor],
+             CursorStyle::DragCopy => msg_send![class!(NSCursor), dragCopyCursor],
+             CursorStyle::ContextualMenu => msg_send![class!(NSCursor), contextualMenuCursor],
++            CursorStyle::None => blank_cursor(),
+         }
+     }
+ }
+ 
++/// A cursor with nothing to show (`CursorStyle::None`): an empty 1×1 image, made once. Hiding
++/// with `+[NSCursor hide]` would be the whole app's and counted, and outlast the window.
++///
++/// # Safety
++///
++/// Must be called on the AppKit main thread.
++unsafe fn blank_cursor() -> *mut AnyObject {
++    static BLANK: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
++    // SAFETY: NSImage and NSCursor are created on the main thread and kept for the process.
++    *BLANK.get_or_init(|| unsafe {
++        let image: *mut AnyObject = msg_send![class!(NSImage), alloc];
++        let image: *mut AnyObject = msg_send![image, initWithSize: NSSize::new(1., 1.)];
++        let cursor: *mut AnyObject = msg_send![class!(NSCursor), alloc];
++        let cursor: *mut AnyObject = msg_send![cursor, initWithImage: image, hotSpot: NSPoint::new(0., 0.)];
++        cursor as usize
++    }) as *mut AnyObject
++}
++
+ extern "C" fn reset_cursor_rects(this: &AnyObject, _: Sel) {
+     // SAFETY: AppKit invokes cursor-rect updates on the main thread for GPUIView instances,
+     // whose WINDOW_STATE_IVAR is initialized when the view is created. The cursor registered
+diff --git a/crates/gpui_web/src/platform.rs b/crates/gpui_web/src/platform.rs
+index 6b7163254863b2ddb78df75d00f6dde697174e42..576196266c0a8619843aa09d4692609630dfd1dc 100644
+--- a/crates/gpui_web/src/platform.rs
++++ b/crates/gpui_web/src/platform.rs
+@@ -594,6 +594,7 @@ impl Platform for WebPlatform {
+             CursorStyle::DragLink => "alias",
+             CursorStyle::DragCopy => "copy",
+             CursorStyle::ContextualMenu => "context-menu",
++            CursorStyle::None => "none",
+         };
+ 
+         self.last_cursor_css.set(css_cursor);
+diff --git a/crates/gpui_windows/Cargo.toml b/crates/gpui_windows/Cargo.toml
+index bc86191201ce0de55be5dd925951488cc3230c7f..4eaca09ce3d1065dc8877fd4b223faf34c163c89 100644
+--- a/crates/gpui_windows/Cargo.toml
++++ b/crates/gpui_windows/Cargo.toml
+@@ -34,6 +34,7 @@ log.workspace = true
+ parking_lot.workspace = true
+ rand.workspace = true
+ raw-window-handle.workspace = true
++resvg.workspace = true
+ scheduler.workspace = true
+ smallvec.workspace = true
+ uuid = { workspace = true, features = ["v5"] }
+diff --git a/crates/gpui_windows/src/cursors/grab.svg b/crates/gpui_windows/src/cursors/grab.svg
+new file mode 100644
+index 0000000000000000000000000000000000000000..03875c883a869ab83bc813bc5f3567b3e2d3a4b7
+--- /dev/null
++++ b/crates/gpui_windows/src/cursors/grab.svg
+@@ -0,0 +1,19 @@
++<!-- Project artwork (Quiet): the open hand pointer (CSS `grab`) for Windows, which has no system one. A black outline under white fill; 32 units, hotspot 16,16. -->
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
++  <g fill="none" stroke="#000" stroke-width="2.6" stroke-linejoin="round">
++    <rect x="9" y="13" width="14" height="13" rx="5"/>
++    <rect x="9.2" y="5" width="3.6" height="12" rx="1.8" transform="rotate(-8 11 17)"/>
++    <rect x="13" y="3.5" width="3.6" height="13" rx="1.8"/>
++    <rect x="16.8" y="4.5" width="3.6" height="12.5" rx="1.8" transform="rotate(6 18.6 17)"/>
++    <rect x="20.4" y="8" width="3.4" height="10" rx="1.7" transform="rotate(14 22 18)"/>
++    <rect x="8.2" y="13" width="3.6" height="11" rx="1.8" transform="rotate(-38 10 24)"/>
++  </g>
++  <g fill="#fff" stroke="#000" stroke-width="1.1">
++    <rect x="9.2" y="5" width="3.6" height="12" rx="1.8" transform="rotate(-8 11 17)"/>
++    <rect x="13" y="3.5" width="3.6" height="13" rx="1.8"/>
++    <rect x="16.8" y="4.5" width="3.6" height="12.5" rx="1.8" transform="rotate(6 18.6 17)"/>
++    <rect x="20.4" y="8" width="3.4" height="10" rx="1.7" transform="rotate(14 22 18)"/>
++    <rect x="8.2" y="13" width="3.6" height="11" rx="1.8" transform="rotate(-38 10 24)"/>
++  </g>
++  <rect x="9" y="13" width="14" height="13" rx="5" fill="#fff"/>
++</svg>
+diff --git a/crates/gpui_windows/src/cursors/grabbing.svg b/crates/gpui_windows/src/cursors/grabbing.svg
+new file mode 100644
+index 0000000000000000000000000000000000000000..f73af75f770822fbfe0a3353378a87083fc56432
+--- /dev/null
++++ b/crates/gpui_windows/src/cursors/grabbing.svg
+@@ -0,0 +1,19 @@
++<!-- Project artwork (Quiet): the closed hand pointer (CSS `grabbing`) for Windows, which has no system one. A black outline under white fill; 32 units, hotspot 16,16. -->
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
++  <g fill="none" stroke="#000" stroke-width="2.6" stroke-linejoin="round">
++    <rect x="8.5" y="11" width="15" height="14" rx="5"/>
++    <rect x="9" y="8.5" width="3.6" height="6" rx="1.8"/>
++    <rect x="12.6" y="8" width="3.6" height="6.5" rx="1.8"/>
++    <rect x="16.2" y="8" width="3.6" height="6.5" rx="1.8"/>
++    <rect x="19.8" y="9" width="3.4" height="6" rx="1.7"/>
++    <rect x="8.2" y="15" width="3.6" height="8" rx="1.8" transform="rotate(-30 10 23)"/>
++  </g>
++  <g fill="#fff" stroke="#000" stroke-width="1.1">
++    <rect x="9" y="8.5" width="3.6" height="6" rx="1.8"/>
++    <rect x="12.6" y="8" width="3.6" height="6.5" rx="1.8"/>
++    <rect x="16.2" y="8" width="3.6" height="6.5" rx="1.8"/>
++    <rect x="19.8" y="9" width="3.4" height="6" rx="1.7"/>
++    <rect x="8.2" y="15" width="3.6" height="8" rx="1.8" transform="rotate(-30 10 23)"/>
++  </g>
++  <rect x="8.5" y="12.2" width="15" height="12.8" rx="5" fill="#fff"/>
++</svg>
+diff --git a/crates/gpui_windows/src/util.rs b/crates/gpui_windows/src/util.rs
+index b3badd84d104b123ab7e6cdb3129034641ead4f7..e1a181958dfd134ab08d64e885805ba57dc83fbf 100644
+--- a/crates/gpui_windows/src/util.rs
++++ b/crates/gpui_windows/src/util.rs
+@@ -8,7 +8,7 @@ use windows::{
+         ViewManagement::{UIColorType, UISettings},
+     },
+     Win32::{
+-        Foundation::*, Graphics::Dwm::*, System::LibraryLoader::LoadLibraryA,
++        Foundation::*, Graphics::Dwm::*, Graphics::Gdi::*, System::LibraryLoader::LoadLibraryA,
+         UI::WindowsAndMessaging::*,
+     },
+     core::{BOOL, PCSTR},
+@@ -100,7 +100,14 @@ pub(crate) fn load_cursor(style: CursorStyle) -> Option<HCURSOR> {
+     static SIZENWSE: OnceLock<SafeCursor> = OnceLock::new();
+     static SIZENESW: OnceLock<SafeCursor> = OnceLock::new();
+     static NO: OnceLock<SafeCursor> = OnceLock::new();
++    static GRAB: OnceLock<SafeCursor> = OnceLock::new();
++    static GRABBING: OnceLock<SafeCursor> = OnceLock::new();
+     let (lock, name) = match style {
++        // hidden: the element draws its own pointer (`SetCursor(NULL)`)
++        CursorStyle::None => return None,
++        // Windows has no grab cursors: drawn from our own pictures, at the system cursor size
++        CursorStyle::OpenHand => return Some(**GRAB.get_or_init(|| svg_cursor(include_bytes!("cursors/grab.svg")).into())),
++        CursorStyle::ClosedHand => return Some(**GRABBING.get_or_init(|| svg_cursor(include_bytes!("cursors/grabbing.svg")).into())),
+         CursorStyle::IBeam | CursorStyle::IBeamCursorForVerticalLayout => (&IBEAM, IDC_IBEAM),
+         CursorStyle::Crosshair => (&CROSS, IDC_CROSS),
+         CursorStyle::PointingHand | CursorStyle::DragLink => (&HAND, IDC_HAND),
+@@ -130,6 +137,52 @@ pub(crate) fn load_cursor(style: CursorStyle) -> Option<HCURSOR> {
+     )
+ }
+ 
++/// A cursor from a 32-unit SVG with its hotspot at the middle, rendered at the system cursor
++/// size (`SM_CXCURSOR`, which follows the display scale), as a 32-bit cursor with straight alpha.
++/// The arrow if it can't be made.
++fn svg_cursor(svg: &[u8]) -> HCURSOR {
++    let arrow = || unsafe { HCURSOR(LoadImageW(None, IDC_ARROW, IMAGE_CURSOR, 0, 0, LR_DEFAULTSIZE | LR_SHARED).map(|h| h.0).unwrap_or_default()) };
++    let size = unsafe { GetSystemMetrics(SM_CXCURSOR) }.clamp(32, 256) as u32;
++    let Ok(tree) = resvg::usvg::Tree::from_data(svg, &resvg::usvg::Options::default()) else { return arrow() };
++    let Some(mut pixmap) = resvg::tiny_skia::Pixmap::new(size, size) else { return arrow() };
++    let k = size as f32 / tree.size().width();
++    resvg::render(&tree, resvg::tiny_skia::Transform::from_scale(k, k), &mut pixmap.as_mut());
++    // premultiplied RGBA to straight BGRA
++    let mut bgra = Vec::with_capacity((size * size * 4) as usize);
++    for p in pixmap.pixels() {
++        let c = p.demultiply();
++        bgra.extend_from_slice(&[c.blue(), c.green(), c.red(), c.alpha()]);
++    }
++    unsafe {
++        let info = BITMAPINFO {
++            bmiHeader: BITMAPINFOHEADER {
++                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
++                biWidth: size as i32,
++                biHeight: -(size as i32),
++                biPlanes: 1,
++                biBitCount: 32,
++                biCompression: BI_RGB.0,
++                ..Default::default()
++            },
++            ..Default::default()
++        };
++        let mut bits: *mut std::ffi::c_void = std::ptr::null_mut();
++        let dc = GetDC(None);
++        let color = CreateDIBSection(Some(dc), &info, DIB_RGB_COLORS, &mut bits, None, 0);
++        ReleaseDC(None, dc);
++        let Ok(color) = color else { return arrow() };
++        if bits.is_null() { let _ = DeleteObject(color.into()); return arrow() }
++        std::ptr::copy_nonoverlapping(bgra.as_ptr(), bits as *mut u8, bgra.len());
++        // the alpha decides; the mask is all zeros
++        let mask = CreateBitmap(size as i32, size as i32, 1, 1, None);
++        let icon = ICONINFO { fIcon: false.into(), xHotspot: size / 2, yHotspot: size / 2, hbmMask: mask, hbmColor: color };
++        let cursor = CreateIconIndirect(&icon);
++        let _ = DeleteObject(color.into());
++        let _ = DeleteObject(mask.into());
++        cursor.map(|c| HCURSOR(c.0)).unwrap_or_else(|_| arrow())
++    }
++}
++
+ /// This function is used to configure the dark mode for the window built-in title bar.
+ pub(crate) fn configure_dwm_dark_mode(hwnd: HWND, appearance: WindowAppearance) {
+     let dark_mode_enabled: BOOL = match appearance {

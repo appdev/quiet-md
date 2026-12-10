@@ -85,7 +85,8 @@ impl Workspace {
             Ok(i) => { self.tree_cursor = Some(id_at(i)); self.tree_reveal(i); }
             Err(open) => {
                 let id = id_at(at.unwrap());
-                if open { crate::folder_page::release_visits(Some(&id)); self.expanded.insert(id.clone()); } else { self.expanded.remove(&id); }
+                if open { crate::folder_page::release_visits(Some(&id)); self.expanded.insert(id.clone()); }
+                else if !(crate::local_folders::single_workspace() && crate::shared_store::top_of_row(&id).is_some()) { self.expanded.remove(&id); }
                 self.tree_cursor = Some(id);
             }
         }

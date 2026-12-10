@@ -1,20 +1,21 @@
-//! A phone's folder pages, laid out as an iOS list app lays them out (备忘录,
-//! 文件): one 44pt bar (the drawer's button or 「‹」, then 显示 · 搜索 · … as a
-//! folder page's header has them) over one scrolling column — a search field
-//! that hides under the bar until the list is pulled down, a large title that
-//! the bar takes over once it scrolls away, then the cards or rows. A row
-//! swipes left for 置顶 / 删除, a long press lifts it over a menu with the
-//! page's preview, and 新建 floats at the bottom right, under the thumb.
+//! A phone's folder pages in the 飞书 look, laid out as iOS 26's list apps lay them
+//! out (`design::mobile`): floating glass buttons at the top (the drawer's or 「‹」,
+//! then 显示 · … in one capsule) over the grouped ground, a large title the bar
+//! takes over once it scrolls away, a count, then the rows in one rounded group
+//! (or the cards). A row swipes left for 置顶 / 删除 pills, a long press lifts it
+//! over a menu with the page's preview, and at the foot, under the thumb, the
+//! search capsule and 新建.
 //!
 //! Only `theme::compact` panes come here; every other window draws folder
 //! pages as before (`folders.rs`, `folder_page.rs`).
 
 use crate::app::{RowMenu, Workspace};
+use crate::design::mobile::{self, GlassButton, GlassGroup, GlassItem, ListGroup, ListRow, SearchPill, SwipePill, tone};
 use crate::design::{MenuItem, MenuSeparator, color};
 use crate::settings::{display_title, tr};
 use crate::store::Entry;
 use crate::theme::{self, Theme};
-use crate::ui::{icon, list_line, ui_text};
+use crate::ui::{icon, ui_text};
 use gpui::{prelude::FluentBuilder, *};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -22,24 +23,19 @@ use std::rc::Rc;
 use std::time::Duration;
 use web_time::Instant;
 
-/// The bar's height (UINavigationBar's).
-pub(crate) const BAR_H: f32 = 44.;
-/// The search field's slot at the top of the column: 36pt and 8 under it.
-const SEARCH_H: f32 = 44.;
-/// The large title's slot: 34pt bold on a 41pt line, 8 under it.
-const TITLE_H: f32 = 49.;
-const ROW_H: f32 = 60.;
-/// A row at the reader's Dynamic Type size: its two lines grow, its padding does not.
-fn row_h() -> f32 { ROW_H - 40. + text(22.) + text(18.) }
-/// One swipe action's width: a glyph alone, as iOS Mail's (the row's icon and date stay in sight).
-const ACTION_W: f32 = 60.;
+/// The large title's slot (`mobile::large_title`: 4 over a 41pt line, 12 under) and the count under it.
+const TITLE_H: f32 = 57.;
+const COUNT_H: f32 = 30.;
+/// A row at the reader's Dynamic Type size: its two lines grow, its padding does not (`mobile::ListRow`).
+fn row_h() -> f32 { mobile::row_height(true) }
+/// One swipe action's width: a pill and the gap after it (iOS 26's).
+const ACTION_W: f32 = mobile::PILL_STEP;
 /// The same in the drawer, whose rows are shorter.
 const DRAWER_ACTION_W: f32 = 52.;
 /// A row pulled past this share of its width deletes when let go.
 const FULL: f32 = 0.6;
-/// A settling swipe, the search field snapping, a menu fading in.
+/// A settling swipe, the list going back to its top, a menu fading in.
 const SETTLE: Duration = Duration::from_millis(220);
-const FAB: f32 = 56.;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Action { Pin, Delete }
@@ -86,6 +82,16 @@ pub struct Phone {
 }
 
 fn ease(t: f32) -> f32 { 1. - (1. - t).powi(3) }
+
+/// A row's icon in `ListRow`'s slot: monochrome folder, or a document's own icon.
+fn entry_glyph(e: &Entry) -> AnyElement {
+    if e.meta.folder.is_some() && e.note.is_none() { return icon("folder", 24., tone::title()).into_any_element(); }
+    match &e.icon {
+        _ if e.meta.named_by_file() => crate::search::doc_icon_named(crate::search::file_glyph(&e.meta)).into_any_element(),
+        Some(em) => div().size(px(24.)).flex().items_center().justify_center().text_size(px(20.)).child(em.clone()).into_any_element(),
+        None => crate::search::doc_icon().into_any_element(),
+    }
+}
 
 /// `(value now, still moving)` of a `(since, from, to)` animation.
 fn settle((t0, from, to): (Instant, f32, f32)) -> (f32, bool) {
@@ -163,7 +169,8 @@ impl Workspace {
                 s.drag = false;
                 let (id, full) = (s.id.clone(), s.full);
                 let actions = self.entries.iter().find(|e| e.id == id).map(|e| self.phone_actions(e)).unwrap_or(&[]);
-                let open = actions.len() as f32 * if drawer { DRAWER_ACTION_W } else { ACTION_W };
+                // A list's pills keep the page's margin at their right.
+                let open = actions.len() as f32 * if drawer { DRAWER_ACTION_W } else { ACTION_W } + if drawer { 0. } else { mobile::GROUP_X - 4. };
                 let s = self.phone.swipe.as_mut().unwrap();
                 // Pulled most of the way across: the last action (删除), as a full swipe does on iOS.
                 if s.x > full && actions.last() == Some(&Action::Delete) {
@@ -246,7 +253,7 @@ impl Workspace {
         let card_h = doc_h;
         let row_h = card_h + gap;
         let rows = entries.len().div_ceil(COLS);
-        let first = (((y - SEARCH_H - TITLE_H - 8.) / row_h).floor() as isize - 1).max(0) as usize;
+        let first = (((y - TITLE_H - COUNT_H - 8.) / row_h).floor() as isize - 1).max(0) as usize;
         let last = (first + (view_h / row_h).ceil() as usize + 2).min(rows);
         self.folder_page.thumb_deferred.set(true);
         let mut grid = div().relative().flex_none().pt(px(8.)).px(px(16.)).child(div().h(px(first as f32 * row_h)));
@@ -327,6 +334,23 @@ impl Workspace {
         let actions = self.phone_actions(e);
         let full = self.phone.swipe.as_ref().map_or(f32::MAX, |s| s.full);
         let full = x > full && actions.last() == Some(&Action::Delete);
+        // A list's row: pills on the grouped ground, as iOS 26 has them (the drawer's rows are too short).
+        if self.phone.swipe.as_ref().is_some_and(|s| !s.drawer) {
+            let mut strip = div().absolute().top_0().bottom_0().right_0().w(px(x)).pr(px(mobile::GROUP_X - 4.)).bg(tone::grouped())
+                .flex().items_center().justify_end().gap(px(ACTION_W - mobile::PILL_W)).overflow_hidden();
+            for a in actions {
+                if full && *a != Action::Delete { continue }
+                let (glyph, label, fill) = match a {
+                    Action::Pin => (if e.meta.pinned { "pin-off" } else { "pin" }, if e.meta.pinned { tr("取消置顶", "Unpin") } else { tr("置顶", "Pin") }, tone::orange()),
+                    Action::Delete => ("bin", tr("删除", "Delete"), tone::danger()),
+                };
+                let (id, a) = (e.id.clone(), *a);
+                strip = strip.child(SwipePill::new(SharedString::from(format!("phone-act-{label}-{}", e.id)), glyph, label, fill).occlude()
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_click(cx.listener(move |w, _, _, cx| { cx.stop_propagation(); w.phone_act(&id, a, cx) })));
+            }
+            return strip;
+        }
         let mut strip = div().absolute().top_0().bottom_0().right_0().w(px(x)).flex().overflow_hidden();
         for a in actions {
             let (glyph, label, bg) = match a {
@@ -364,7 +388,7 @@ impl Workspace {
         }).absolute().inset_0()
     }
 
-    fn phone_row(&self, e: &Entry, last: bool, cx: &mut Context<Self>) -> AnyElement {
+    fn phone_row(&self, e: &Entry, first: bool, last: bool, cx: &mut Context<Self>) -> AnyElement {
         let folder = e.meta.folder.is_some() && e.note.is_none();
         let x = self.swiped(&e.id, false);
         let sub = if folder {
@@ -374,21 +398,17 @@ impl Workspace {
         let (id, rec, key) = (e.id.clone(), self.phone.rows.clone(), e.id.clone());
         // Carried away: its place an empty row, as on a folder page's list.
         if self.card_dragging(&e.id) {
-            return div().relative().h(px(row_h())).flex_none().bg(Theme::fill_hover()).child(self.record_card(&e.id))
+            return div().relative().h(px(row_h())).flex_none().bg(tone::pressed()).child(self.record_card(&e.id))
                 .child(canvas(move |b, _, _| { rec.borrow_mut().insert(key.clone(), b); }, |_, _, _, _| {}).absolute().inset_0()).into_any_element();
         }
         let over = self.card_drop_over(&e.id);
         let open = self.phone.swipe.is_some();
         // Pulled, the row gives up its right end to the actions: the icon and the date stay where they are.
-        let face = div().id(SharedString::from(format!("phone-row-{}", e.id))).relative().mr(px(x)).h(px(row_h())).pl(px(16.)).flex().items_center()
-            .bg(if over { Theme::sidebar_drop() } else { Theme::bg_body() }).active(|s| s.bg(Theme::fill_hover()))
-            .child(crate::folder_page::entry_icon(e))
-            .child(div().flex_1().min_w_0().h_full().pr(px(12.)).flex().items_center().when(!last, |d| d.border_b_1().border_color(list_line()))
-                .child(div().flex_1().min_w_0()
-                    .child(div().text_size(px(text(17.))).line_height(px(text(22.))).text_color(Theme::text()).truncate().child(ui_text(display_title(&e.title))))
-                    .child(div().text_size(px(text(13.))).line_height(px(text(18.))).text_color(Theme::text_caption()).truncate().child(sub)))
-                .when(e.meta.pinned, |d| d.child(icon("pin-filled", 14., Theme::pinned()).ml(px(8.)).flex_none()))
-                .when(folder, |d| d.child(icon("chevron-right", 16., color::muted_foreground()).ml(px(6.)).flex_none())))
+        let face = ListRow::new(SharedString::from(format!("phone-row-{}", e.id))).mr(px(x)).h(px(row_h()))
+            .leading(entry_glyph(e)).title(display_title(&e.title)).strong().subtitle(Some(sub)).rule(!last).ends(first, last)
+            .when(over, |r| r.bg(Theme::sidebar_drop()))
+            .when(e.meta.pinned, |r| r.child(icon("pin-filled", 14., tone::orange())))
+            .when(folder, |r| r.chevron())
             // An open row's tap closes it; otherwise it opens the page.
             .on_click(cx.listener(move |w, _, window, cx| if open { w.close_swipe(cx) } else { w.open(&id, window, cx) }));
         let mut row = div().relative().h(px(row_h())).flex_none().overflow_hidden()
@@ -399,31 +419,33 @@ impl Workspace {
         row.child(face).into_any_element()
     }
 
-    /// The bar: `lead` at the left, the title centred once the large one has scrolled
-    /// under it (`shown` 0 to 1), `trail` at the right.
-    fn phone_bar(&self, lead: AnyElement, title: String, shown: f32, trail: Vec<AnyElement>, window: &Window) -> Div {
-        let vw = f32::from(window.viewport_size().width);
-        div().relative().h(px(BAR_H)).flex_none().flex().items_center().pl(px(crate::sidebar::TOUCH_BUTTON_X)).pr(px(crate::ui::header_right_inset()))
-            .child(div().absolute().top_0().bottom_0().left(px(96.)).w(px(vw - 192.)).flex().items_center().justify_center().opacity(shown)
-                .child(div().truncate().text_size(px(17.)).font_weight(FontWeight::SEMIBOLD).text_color(Theme::text()).child(ui_text(title))))
-            .child(lead).child(div().flex_1()).children(trail)
-            // The hairline under the bar once the list runs beneath it.
-            .child(div().absolute().left_0().right_0().bottom_0().h(px(0.5)).bg(list_line()).opacity(shown))
+    /// The bar's 「‹」: a glass circle going back a level. Touch: a card carried onto it goes up
+    /// a level (a folder's page only), the circle lit while it's over.
+    pub(crate) fn phone_back(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let target = self.back_target()?;
+        let up = match &target { crate::phone_nav::Place::Folder(id) => Some(id.clone()), _ => None };
+        let lit = up.as_ref().is_some_and(|id| self.up_lit(id));
+        Some(GlassButton::new("phone-back", "chevron-left").relative().selected(lit)
+            .when_some(up, |d, id| d.child(self.up_target(&id)))
+            .on_click(cx.listener(|w, _, window, cx| w.go_back(window, cx))).into_any_element())
     }
 
-    /// A folder's page: the bar, then the column (search, large title, cards or rows) and 新建.
+    /// A folder's page: the bar, then the column (large title, count, rows or cards), and at its
+    /// foot the search capsule and 新建.
     pub(crate) fn render_phone_list(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let insets = window.insets();
         let (top, bottom) = (f32::from(insets.safe_area.top), f32::from(insets.safe_area.bottom));
         let vh = f32::from(window.viewport_size().height);
+        // The column runs the page's height, under the status bar and the glass bar: this much of it is theirs.
+        let head = mobile::bar_room(top);
         let fid = self.folder_current.clone().unwrap_or_default();
         let title = self.entries.iter().find(|e| e.id == fid).map(|e| display_title(&e.title)).unwrap_or_else(|| tr("文件夹", "Folder").to_string());
         let entries = self.level_entries(Some(&fid));
         let scroll = self.phone_scroll_handle();
-        // A page newly shown starts under its search field, as a pushed list does on iOS.
+        // A page newly shown starts at its top.
         if self.phone.shown.as_ref() != Some(&fid) {
             self.phone.shown = Some(fid.clone());
-            scroll.set_offset(point(px(0.), px(-SEARCH_H)));
+            scroll.set_offset(point(px(0.), px(0.)));
             self.phone.snap = None;
             self.phone.swipe = None;
         }
@@ -434,38 +456,28 @@ impl Workspace {
         }
         let y = -f32::from(scroll.offset().y);
         // The bar takes the title over as the large one's baseline passes under it.
-        let shown = ((y - SEARCH_H - 28.) / 10.).clamp(0., 1.);
+        let shown = ((y - 28.) / 10.).clamp(0., 1.);
         self.phone.rows.borrow_mut().clear();
-        let snap_scroll = scroll.clone();
+        let n = entries.len();
         let mut column = div().id("phone-page-rows").relative().flex_1().min_h_0().overflow_y_scroll().track_scroll(&scroll)
-            // The bar's title and the field's snap follow the column.
-            .on_scroll(cx.listener(move |w, ev: &ScrollEvent, _, cx| {
-                if ev.source == ScrollSource::Touch && matches!(ev.touch_phase, TouchPhase::Ended | TouchPhase::Cancelled) {
-                    // Left half-open, the search field settles open or shut.
-                    let y = -f32::from(snap_scroll.offset().y);
-                    if y > 0. && y < SEARCH_H { w.phone.snap = Some((Instant::now(), y, if y < SEARCH_H / 2. { 0. } else { SEARCH_H })); }
-                }
-                cx.notify();
-            }))
-            .child(div().h(px(SEARCH_H)).flex_none().px(px(16.))
-                .child(div().id("phone-search").h(px(36.)).px(px(8.)).flex().items_center().gap(px(6.)).rounded(px(crate::design::R)).bg(color::muted()).active(|s| s.opacity(0.6))
-                    .child(icon("search", 17., color::muted_foreground()).flex_none())
-                    .child(div().text_size(px(17.)).text_color(color::muted_foreground()).child(tr("搜索", "Search")))
-                    .on_click(cx.listener(|w, _, window, cx| w.open_search(window, cx)))))
-            .child(div().h(px(TITLE_H)).flex_none().px(px(16.)).text_size(px(34.)).line_height(px(41.)).font_weight(FontWeight::BOLD).text_color(color::foreground()).truncate()
-                .child(ui_text(title.clone())));
+            // The bar's title follows the column.
+            .on_scroll(cx.listener(|_, _: &ScrollEvent, _, cx| cx.notify()))
+            // A touch anywhere else puts an open row back (its pills keep theirs).
+            .when(self.phone.swipe.is_some(), |d| d.on_mouse_down(MouseButton::Left, cx.listener(|w, _, _, cx| w.close_swipe(cx))))
+            .child(div().h(px(head)).flex_none())
+            .child(mobile::large_title(title.clone()).h(px(TITLE_H)))
+            .child(mobile::caption(crate::localized_count!(n, "{} 项", "{} item", "{} items", n)).h(px(COUNT_H)));
         // Its folder still coming down (a first download): skeleton cards after what is here, not 还是空的.
         let downloading = self.first_downloading(&fid, cx);
         if entries.is_empty() && !downloading {
-            column = column.child(div().h(px(vh - top - BAR_H - SEARCH_H - TITLE_H - 80.)).flex().child(crate::trash::empty_state("illus/empty-list.svg", tr("这个文件夹还是空的", "This folder is empty"))));
+            column = column.child(div().h(px(vh - head - TITLE_H - COUNT_H - mobile::dock_room(bottom))).flex().child(crate::trash::empty_state("illus/empty-list.svg", tr("这个文件夹还是空的", "This folder is empty"))));
         }
-        let n = entries.len();
         self.phone.paged = true;
         let (rows, rows_h) = if self.folder_page.phone_list {
-            let mut rows = div().relative().flex_none().child(self.phone_gestures(cx));
-            for (i, e) in entries.iter().enumerate() { rows = rows.child(self.phone_row(e, i + 1 == n, cx)); }
-            (rows, n as f32 * row_h())
-        } else { self.phone_cards(&entries, y, vh - top - BAR_H, window, cx) };
+            let mut rows = ListGroup::new("phone-rows").relative().child(self.phone_gestures(cx));
+            for (i, e) in entries.iter().enumerate() { rows = rows.child(self.phone_row(e, i == 0, i + 1 == n, cx)); }
+            (div().flex_none().when(n > 0, |d| d.child(rows)), n as f32 * row_h())
+        } else { self.phone_cards(&entries, y - head, vh, window, cx) };
         // The previews those cards asked for are built between frames.
         self.pump_thumbs(cx);
         // as `phone_cards` lays its cards out: two columns, their gap
@@ -477,20 +489,29 @@ impl Workspace {
             let skel = self.skeleton_cards(count, n, 2, col_w, card_h, 20., window);
             (div().flex_none().child(rows).child(div().pt(px(if n == 0 { 8. } else { 0. })).px(px(16.)).child(skel)), rows_h + (count / 2) as f32 * (card_h + 20.) + 8.)
         } else { (rows, rows_h) };
-        // Tall enough to scroll the search field away however short the list; clear of 新建 and the home indicator.
-        let fill = (vh - top - BAR_H - TITLE_H - rows_h).max(FAB + 32. + bottom);
+        // Clear of the search capsule and the home indicator however short the list.
+        let fill = (vh - head - TITLE_H - COUNT_H - rows_h).max(mobile::dock_room(bottom));
         column = column.child(rows).child(div().h(px(fill)).flex_none());
-        // A top-level folder's page is the root: the drawer's button where 「‹」 would be.
-        let lead = match self.back_button(cx) {
+        // A top-level folder's page is the root: on mobile, top-left opens Settings directly (no sidebar drawer).
+        let lead = match self.phone_back(cx) {
             Some(back) if !self.at_root(&crate::phone_nav::Place::Folder(fid.clone())) => back,
-            _ => crate::design::Button::ghost("open-sidebar").icon(crate::sidebar::toggle_glyph(false))
+            _ if cfg!(mobile) => GlassButton::new("open-settings", "settings-gear")
+                .on_click(cx.listener(|w, _, _, cx| { haptic(Haptic::Light); w.show_view(crate::app::View::Settings, cx); })).into_any_element(),
+            _ => GlassButton::new("open-sidebar", crate::sidebar::toggle_glyph(false))
                 .on_click(cx.listener(|w, _, _, cx| { w.sidebar_open = true; cx.notify(); })).into_any_element(),
         };
-        let trail = self.phone_bar_buttons(&fid, cx);
+        #[cfg_attr(not(any(not(target_family = "wasm"), feature = "web-library")), allow(unused_mut))]
+        let mut trail = self.phone_bar_buttons(&fid, cx);
+        // 抽屉平时收着：这个文件夹在和轻羽云同步时，顶栏右侧也给一个标记
+        #[cfg(any(not(target_family = "wasm"), feature = "web-library"))]
+        {
+            let top = self.entries.iter().find(|e| e.id == fid).map(|e| e.top.clone()).unwrap_or_default();
+            if let Some(mark) = self.qingyu_mark(&top, 36., cx) { trail.insert(0, mark); }
+        }
         let parent = Some(fid);
-        let fab = div().id("phone-new").absolute().right(px(20.)).bottom(px(bottom.max(12.) + 12.)).size(px(FAB)).rounded_full()
-            .bg(color::primary()).shadow(crate::design::shadow::popover()).flex().items_center().justify_center().active(|s| s.opacity(0.7))
-            .child(icon("plus", 26., color::primary_foreground()))
+        let search = SearchPill::new("phone-search", tr("搜索", "Search"))
+            .on_click(cx.listener(|w, _, window, cx| w.open_search(window, cx)));
+        let compose = GlassButton::new("phone-new", "plus").sized(mobile::DOCK_H).relative().selected(self.create_menu.is_some())
             .child(self.folder_page.track("phone-new"))
             // One tap: what to make (文档, Markdown, 数据表, 画板, 文件夹, then 导入), as a folder's "+" asks on the desktop.
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -499,25 +520,23 @@ impl Workspace {
                 let pos = w.folder_page.anchor("phone-new").map_or(ev.position(), |b| point(b.right(), b.top() - px(8.)));
                 w.set_create_menu(if w.create_menu.is_some() { None } else { Some((parent.clone(), pos, "phone-new".into())) }, window, cx);
             }));
-        div().relative().flex_1().min_w_0().h_full().flex().flex_col()
-            .child(self.phone_bar(lead, title, shown, trail, window))
-            .child(column)
-            .child(fab)
+        // The bar floats in glass over the column, as a document's does (`mobile::page`).
+        let bar = trail.into_iter().fold(mobile::TopBar::new(title).title_shown(shown).lead(lead), |b, t| b.trail(t));
+        mobile::page(tone::grouped(), top, bar, &scroll, column)
+            .child(mobile::dock(search, Some(compose.into_any_element()), bottom))
             .into_any_element()
     }
 
-    /// The bar's right end, a folder page header's without its "+" (新建 is under the thumb):
-    /// 显示 (view and sort), 搜索, and the folder's "…" (批量管理 first).
+    /// The bar's right end, one glass capsule: 显示 (view and sort) and the folder's "…" (批量管理
+    /// first). 搜索 and 新建 are at the foot, under the thumb.
     fn phone_bar_buttons(&self, folder: &str, cx: &mut Context<Self>) -> Vec<AnyElement> {
         use crate::folder_page::header::TB_MORE;
         let view_open = self.folder_page.view_menu;
-        let display = crate::design::Button::ghost("page-view").icon(if self.folder_page.phone_list { "view-list" } else { "view-grid" }).relative().selected(view_open)
+        let display = GlassItem::new("page-view", if self.folder_page.phone_list { "view-list" } else { "view-grid" }).relative().selected(view_open)
             .child(self.folder_page.track("page-view"))
             .on_mouse_down(MouseButton::Left, cx.listener(move |w, _, _, cx| { cx.stop_propagation(); w.folder_page.view_menu = !view_open; cx.notify(); }));
-        let search = crate::design::Button::ghost("tb-search").icon("search")
-            .on_click(cx.listener(|w, _, window, cx| w.open_search(window, cx)));
         let (id, open) = (folder.to_string(), self.row_menu.as_ref().is_some_and(|m| m.from.as_deref() == Some(TB_MORE)));
-        let more = crate::design::Button::ghost("tb-more").icon("ellipsis").relative().selected(open).child(self.folder_page.track("tb-more"))
+        let more = GlassItem::new("tb-more", "ellipsis").relative().selected(open).child(self.folder_page.track("tb-more"))
             .on_mouse_down(MouseButton::Left, cx.listener(move |w, _, _, cx| {
                 cx.stop_propagation();
                 let Some(b) = w.folder_page.anchor("tb-more") else { return };
@@ -525,7 +544,7 @@ impl Workspace {
                 w.row_menu = (!open).then(|| RowMenu { id: id.clone(), pos, corner, sub: false, batch: false, from: Some(TB_MORE.into()) });
                 cx.notify();
             }));
-        vec![display.into_any_element(), search.into_any_element(), more.into_any_element()]
+        vec![GlassGroup::new("phone-bar-group").child(display).child(more).into_any_element()]
     }
 
     /// The long-pressed row over a dimmed page: the page's first screen in
@@ -565,23 +584,24 @@ impl Workspace {
         rows.push(item("ph-rename", "pen-line", crate::settings::text("重命名")).on_click(done(|w, id, window, cx| w.start_rename(id, window, cx), &e.id)).into_any_element());
         rows.push(MenuSeparator::new().into_any_element());
         rows.push(item("ph-del", "bin", crate::settings::text("删除")).destructive(true).on_click(done(|w, id, _, cx| w.ask_delete(id, cx), &e.id)).into_any_element());
-        let menu_h = rows.len() as f32 * crate::design::T.tool_h + 16.;
-        let menu = div().id("phone-held-menu").w(px(250.)).py(px(6.)).px(px(6.)).rounded(px(14.)).bg(color::popover()).shadow(crate::design::shadow::popover()).occlude()
+        let g = crate::design::geo();
+        let menu_h = rows.len() as f32 * g.menu_row_h + 2. * g.menu_pad;
+        let menu = div().id("phone-held-menu").w(px(250.)).py(px(g.menu_pad)).rounded(px(g.menu_r)).bg(color::popover()).shadow(crate::design::shadow::popover()).occlude()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).children(rows);
         // The preview takes what the menu leaves, up to a card 5:6 at most of the width.
         let room = vh - top - bottom - menu_h - 12. - 32.;
         let open = e.id.clone();
         let preview = if folder {
             let n = self.entries.iter().filter(|c| c.meta.parent.as_deref() == Some(e.id.as_str())).count();
-            div().id("phone-held-preview").w(px(vw - 32.)).h(px(row_h() + 12.)).px(px(16.)).flex().items_center().rounded(px(14.)).bg(Theme::bg_body()).shadow(crate::design::shadow::popover())
+            div().id("phone-held-preview").w(px(vw - 32.)).h(px(row_h() + 12.)).px(px(16.)).flex().items_center().rounded(px(14.)).bg(tone::row()).shadow(crate::design::shadow::popover())
                 .child(crate::folder_page::entry_icon(&e))
                 .child(div().flex_1().min_w_0()
-                    .child(div().text_size(px(text(17.))).line_height(px(text(22.))).text_color(Theme::text()).truncate().child(ui_text(display_title(&e.title))))
-                    .child(div().text_size(px(text(13.))).line_height(px(text(18.))).text_color(Theme::text_caption()).child(crate::localized_count!(n, "{} 项", "{} item", "{} items", n))))
+                    .child(div().text_size(px(text(17.))).line_height(px(text(22.))).text_color(tone::title()).truncate().child(ui_text(display_title(&e.title))))
+                    .child(div().text_size(px(text(13.))).line_height(px(text(18.))).text_color(tone::caption()).child(crate::localized_count!(n, "{} 项", "{} item", "{} items", n))))
         } else {
             let w = (vw - 96.).min(300.);
             let h = (w * 1.2).min(room).max(120.);
-            div().id("phone-held-preview").w(px(w)).h(px(h)).rounded(px(18.)).overflow_hidden().bg(Theme::bg_body()).shadow(crate::design::shadow::popover())
+            div().id("phone-held-preview").w(px(w)).h(px(h)).rounded(px(18.)).overflow_hidden().bg(tone::row()).shadow(crate::design::shadow::popover())
                 .child(self.thumb_page(&e, 18.))
         }.occlude().on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(move |w, _, window, cx| { w.phone.held = None; w.open(&open, window, cx); }));
@@ -764,8 +784,7 @@ impl Workspace {
             crate::app::View::Folder if self.phone_pages(window) => {
                 let scroll = self.phone_scroll_handle();
                 let y = -f32::from(scroll.offset().y);
-                // To the large title; from there, on to the search field.
-                self.phone.snap = Some((Instant::now(), y, if y > SEARCH_H { SEARCH_H } else { 0. }));
+                self.phone.snap = Some((Instant::now(), y, 0.));
             }
             _ => {}
         }

@@ -223,6 +223,8 @@ internal class GpuiView(private val host:GpuiActivity):SurfaceView(host),Surface
         // quiet.md: never TYPE_TEXT_FLAG_NO_SUGGESTIONS: several Chinese, Japanese and Korean input methods take it as a
         // field without composition and type raw letters. Suggestions off asks for nothing.
         out.inputType=out.inputType or when(config.optString("capitalize")){"Words"->InputType.TYPE_TEXT_FLAG_CAP_WORDS;"Sentences"->InputType.TYPE_TEXT_FLAG_CAP_SENTENCES;"Characters"->InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS;else->0}
+        // quiet.md: a digits-only field (a sign-in code) gets the number keyboard
+        if(config.optBoolean("numeric"))out.inputType=InputType.TYPE_CLASS_NUMBER
         out.imeOptions=EditorInfo.IME_FLAG_NO_FULLSCREEN or when(config.optString("action")){"Done"->EditorInfo.IME_ACTION_DONE;"Go"->EditorInfo.IME_ACTION_GO;"Next"->EditorInfo.IME_ACTION_NEXT;"Previous"->EditorInfo.IME_ACTION_PREVIOUS;"Search"->EditorInfo.IME_ACTION_SEARCH;"Send"->EditorInfo.IME_ACTION_SEND;"Enter"->EditorInfo.IME_ACTION_NONE;else->EditorInfo.IME_ACTION_UNSPECIFIED}
         val selection=snapshot.optJSONObject("selection")
         out.initialSelStart=selection?.optInt("start")?:0;out.initialSelEnd=selection?.optInt("end")?:0

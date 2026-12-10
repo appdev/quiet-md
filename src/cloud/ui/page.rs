@@ -14,9 +14,8 @@ use crate::settings::group;
 use fdl_core::remote::cloud::api::{DeletedLibrary, Export, Library, Session};
 use gpui::prelude::FluentBuilder;
 
-/// What only this computer adds (`Workspace::local_folders`): each folder's place and its ⋯ by key, and
-/// 添加文件夹 under the list. None on the web and in the 组件库 panel.
-pub struct Local { pub rows: std::collections::HashMap<String, (String, AnyElement)>, pub add: AnyElement, pub drives: std::collections::HashMap<String, String> }
+/// The current desktop workspace's place and actions. None on the web or in the component gallery.
+pub struct Local { pub rows: std::collections::HashMap<String, (String, AnyElement)>, pub drives: std::collections::HashMap<String, String> }
 
 /// A sync service by the name people know it (`store::sync_drive`'s ids).
 pub fn drive_name(id: &str) -> String {
@@ -144,7 +143,7 @@ pub fn account(name: &str, email: &str, picture: Option<String>, s: &CloudStatus
                 .child(legend(color::primary(), crate::localized_format!("当前文件 {}", "Current files {}", size(u.current))))
                 .child(legend(alpha(color::primary(), 0.45), crate::localized_format!("历史版本 {}", "Version history {}", size(u.history)))))
             // where it goes, folder by folder, and letting some of it go (晚茶与夏, 2026-12-06); the desktop's
-            .when(s.space.is_none() && !web() && !phone_like() && !expired, |d| d.child(div().flex().child(Button::outline("sync-manage-space").sized(ButtonSize::Sm).label(tr("管理空间", "Manage Storage")).on_click(send(on, Act::ManageSpace))))));
+            .when(s.space.is_none() && !web() && !expired, |d| d.child(div().flex().child(Button::outline("sync-manage-space").sized(ButtonSize::Sm).label(tr("管理空间", "Manage Storage")).on_click(send(on, Act::ManageSpace))))));
     }
     card
 }
@@ -166,23 +165,6 @@ pub fn sign_ins(s: &CloudStatus, on: &OnAct) -> Div {
         div().w_full().child(Item::new(name.to_string()).description(Some(desc)).child(button)).into_any_element()
     }).collect();
     group("sync-sign-ins", Some(tr("登录方式", "Ways to sign in")), rows)
-}
-
-/// What a toast says once a way to sign in is added (`provider`).
-pub fn added_text(provider: &str) -> String {
-    let name = match provider { "apple" => "Apple", "email" => tr("邮箱", "Email"), _ => "Google" };
-    crate::localized_format!("已添加 {}，以后用它也能登录这个账号。", "{} added. You can sign in to this account with it from now on.", name)
-}
-
-/// Why a way to sign in wasn't added: `in_use`, `has_one`, `signed_out`, `failed`, or the service's words.
-pub fn link_error_text(code: &str) -> String {
-    match code {
-        "in_use" => tr("这个账号已经用来登录另一个有文件夹的 Quiet 账号，不能合到这里。可以先用它登录那个账号，删掉那里的文件夹或注销它，再回来添加。", "That account already signs in to another Quiet account that has folders, so it can’t join this one. Sign in with it, remove that account’s folders or delete it, then add it here.").to_string(),
-        "has_one" => tr("这个账号已经有一个同类的登录方式，先移除它再添加。", "This account already has a sign-in of that kind. Remove it first, then add the new one.").to_string(),
-        "signed_out" => tr("登录已失效，请重新登录后再添加。", "You’re signed out. Sign in again, then add it.").to_string(),
-        "failed" => tr("没能添加登录方式，请再试一次。", "Couldn’t add the sign-in. Please try again.").to_string(),
-        m => unreachable_text(m, !web() && !cfg!(target_os = "ios")).unwrap_or_else(|| format!("{}{m}", tr("没能添加登录方式：", "Couldn’t add the sign-in: "))),
-    }
 }
 
 /// One of this computer's top-level folders: name, where it is and its state, ⋯, switch; under it what
@@ -232,16 +214,16 @@ pub fn folder_row(f: &FolderSync, quota: Option<u64>, signed_in: bool, on: &OnAc
 fn web() -> bool { crate::cloud::web_client() }
 
 /// iOS: the folders are this phone's or tablet's, a 设备 rather than a 电脑.
-fn phone_like() -> bool { crate::cloud::sync_first() }
+/// Whether the words say 这台设备 rather than 这台电脑.
+fn phone_like() -> bool { cfg!(mobile) || crate::cloud::sync_first() }
 
 pub fn folders(s: &CloudStatus, on: &OnAct, local: Option<Local>) -> Div {
     let signed_in = matches!(s.account, AccountState::SignedIn { .. });
     let quota = s.usage.map(|u| u.quota);
-    let (mut places, add, drives) = local.map_or((Default::default(), None, Default::default()), |l| (l.rows, Some(l.add), l.drives));
-    let mut rows: Vec<AnyElement> = if s.folders.is_empty() {
+    let (mut places, drives) = local.map_or_else(Default::default, |l| (l.rows, l.drives));
+    let rows: Vec<AnyElement> = if s.folders.is_empty() {
         vec![div().px(px(geo().item_px)).py(px(geo().item_py)).text_size(px(geo().text)).text_color(color::muted_foreground()).child(if web() { tr("这个浏览器里还没有打开文件夹。", "No folders are open in this browser yet.") } else if phone_like() { tr("这台设备上还没有文件夹。", "There are no folders on this device yet.") } else { tr("这台电脑上还没有文件夹。", "There are no folders on this computer yet.") }).into_any_element()]
     } else { s.folders.iter().map(|f| folder_row(f, quota, signed_in, on, places.remove(&f.key), drives.get(&f.key).map(String::as_str)).into_any_element()).collect() };
-    rows.extend(add);
     group("sync-folders", Some(if web() { tr("在这个浏览器中打开的文件夹", "Folders open in this browser") } else if phone_like() { tr("这台设备上的文件夹", "Folders on this device") } else { tr("这台电脑上的文件夹", "Folders on this computer") }), rows)
 }
 
@@ -333,7 +315,7 @@ pub fn space_row(l: &fdl_core::remote::cloud::api::LibrarySpace, here: Option<&F
     let largest: Vec<(String, String)> = l.largest.iter().take(5).map(|f| (f.path.clone(), size(f.size))).collect();
     let kept: Vec<(String, String)> = l.largest_history.iter().take(5).map(|h| (h.path.clone(), if h.deleted { crate::localized_format!("{} · 已删除", "{} · deleted", size(h.bytes)) } else { crate::localized_count!(h.versions as usize, "{} · {} 个旧版本", "{} · {} older version", "{} · {} older versions", size(h.bytes), h.versions) })).collect();
     let mut actions: Vec<AnyElement> = vec![];
-    if let Some(f) = here.filter(|_| !web() && !phone_like()) {
+    if let Some(f) = here.filter(|_| !web()) {
         if k.trash.files > 0 { actions.push(Button::outline(SharedString::from(format!("{id}-trash"))).sized(ButtonSize::Sm).label(tr("清空回收站…", "Empty Trash…")).on_click(send(on, Act::EmptyTrashOf(f.key.clone(), f.name.clone()))).into_any_element()) }
         if k.attachments.files > 0 { actions.push(Button::outline(SharedString::from(format!("{id}-unused"))).sized(ButtonSize::Sm).label(tr("检查未使用资源", "Check for Unused Assets")).on_click(send(on, Act::CheckUnused(f.key.clone()))).into_any_element()) }
     }
@@ -397,21 +379,62 @@ fn footer(signed_in: bool, on: &OnAct) -> Div {
     group("sync-footer", None, rows)
 }
 
+#[cfg(not(any(target_family = "wasm", mobile)))]
+fn sync_tabs(on: &OnAct, selected: crate::qingyu::ui::SyncTab) -> Div {
+    use crate::design::{Segment, Segmented};
+    use crate::qingyu::ui::SyncTab;
+    div().w_full().flex().justify_center().child(Segmented::new().named("sync-server")
+        .child(Segment::new(("sync-server", 0usize), tr("轻羽云", "QingYu Cloud")).selected(selected == SyncTab::QingYu).on_click(send(on, Act::UseQingYu)))
+        .child(Segment::new(("sync-server", 1usize), tr("自定义 S3 服务器", "Custom S3 Server")).selected(selected == SyncTab::CustomS3).on_click(send(on, Act::UseS3))))
+}
+
 impl Workspace {
-    pub(crate) fn sync_page(&self, cx: &mut Context<Self>) -> AnyElement {
-        let on = self.cloud_on(cx);
-        // Not on iOS either: a phone's folders are the account's, added and removed in the cloud (no path, no 添加…).
-        let local = (!web() && !crate::cloud::sync_first()).then(|| self.local_folders(cx));
-        // A made-up status (`QUIET_CLOUD_FAKE`) lends its states to this computer's folders, in
-        // order, so a harness run shows each one's place and ⋯ too.
-        if cx.global::<Cloud>().fake && let Some(l) = &local {
-            let mut s = Cloud::status(cx).clone();
-            let tops = self.store.top_folders();
-            for (f, t) in s.folders.iter_mut().zip(&tops) { (f.key, f.name) = (t.0.clone(), t.1.clone()); }
-            if l.rows.len() > s.folders.len() { s.folders.extend(tops[s.folders.len()..].iter().map(|t| FolderSync { key: t.0.clone(), name: t.1.clone(), library: None, state: SyncState::Off, conflicts: 0 })); }
-            return page(&s, &on, local).into_any_element();
+    pub(crate) fn sync_page(&self, _window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        #[cfg(target_family = "wasm")]
+        return if crate::web::server_library() { self.qingyu_tab_body(cx).into_any_element() } else { div().into_any_element() };
+        #[cfg(not(target_family = "wasm"))]
+        {
+            use crate::qingyu::QingYu;
+            // 登录、注册、解锁密钥：这一步占满页面，标题和返回由设置页换掉
+            if let Some(form) = self.qy_flow_form(false, _window, cx) { return form.into_any_element() }
+            let body = div().w_full().flex().flex_col().gap(px(geo().section_gap));
+            #[cfg(mobile)]
+            {
+                use crate::design::mobile;
+                let v = QingYu::view(cx).clone();
+                let storage = self.mobile_storage_group(cx);
+                if !v.connected() {
+                    return body
+                        .when_some(v.error, |d, err| d.child(Notice::new(err).action(
+                            Button::outline("qy-dismiss-err").sized(ButtonSize::Sm).label(tr("知道了", "OK"))
+                                .on_click(cx.listener(|_, _, _, cx| QingYu::dismiss_message(cx))))))
+                        .when_some(v.notice, |d, msg| d.child(Notice::new(msg).plain().action(
+                            Button::ghost("qy-dismiss-msg").sized(ButtonSize::Sm).label(tr("关闭", "Dismiss"))
+                                .on_click(cx.listener(|_, _, _, cx| QingYu::dismiss_message(cx))))))
+                        .child(div().w_full().flex().flex_col().gap(px(12.))
+                            .child(mobile::section_footer(tr("用轻羽云在手机和电脑之间同步笔记，端到端加密，也能和轻羽 App 互通。",
+                                "Sync notes between your phone and computer with QingYu Cloud, end-to-end encrypted and shared with the QingYu app."))
+                                .px(px(mobile::ROW_PX)).pt(px(0.)))
+                            .child(self.qy_choices(true, cx)))
+                        .child(storage)
+                        .into_any_element();
+                }
+                let panel = if v.bucket.is_some() { self.custom_s3_page(_window, cx) } else { self.qingyu_tab_body(cx) };
+                body.child(panel).child(storage).into_any_element()
+            }
+            #[cfg(not(mobile))]
+            {
+                use crate::qingyu::ui::SyncTab;
+                let storage = crate::local_folders::single_workspace().then(|| self.local_workspace_group(cx));
+                let on = self.cloud_on(cx);
+                let tab = self.qingyu.tab.unwrap_or_else(|| if QingYu::view(cx).bucket.is_some() { SyncTab::CustomS3 } else { SyncTab::QingYu });
+                let panel = match tab {
+                    SyncTab::QingYu => self.qingyu_tab_body(cx),
+                    SyncTab::CustomS3 => self.custom_s3_page(_window, cx),
+                };
+                body.child(sync_tabs(&on, tab)).child(panel).children(storage).into_any_element()
+            }
         }
-        page(Cloud::status(cx), &on, local).into_any_element()
     }
 
     /// 网络代理 typed: kept, and used from the next request on, once empty or an address.
@@ -428,17 +451,19 @@ impl Workspace {
 
     /// 设置 › 网络与隐私 › 网络代理: the proxy sync, signing in, update checks, 飞书 and downloads go through; empty follows the system's
     /// (its PAC script too). Saved as typed once it reads as an address; red until then.
-    pub(crate) fn proxy_group(&self, cx: &mut Context<Self>) -> Div {
-        let f = self.sync_proxy_field.read(cx);
-        let text = f.text.trim().to_string();
+    pub(crate) fn proxy_group(&self, _cx: &mut Context<Self>) -> Div {
         #[cfg(not(any(target_family = "wasm", target_os = "ios")))]
-        let ok = text.is_empty() || fdl_core::remote::proxy::valid(&text);
+        let ok = {
+            let text = self.sync_proxy_field.read(_cx).text.trim();
+            text.is_empty() || fdl_core::remote::proxy::valid(text)
+        };
         #[cfg(any(target_family = "wasm", target_os = "ios"))]
         let ok = true;
-        let field = crate::design::Field::new("sync-proxy").sized(crate::design::FieldSize::Sm).invalid(!ok).w(px(200.))
+        let phone = self.settings_phone.get();
+        let field = crate::design::Field::new("sync-proxy").sized(crate::design::FieldSize::Sm).invalid(!ok).when(phone, |f| f.w_full()).when(!phone, |f| f.w(px(200.)))
             .child(div().flex_1().min_w_0().child(self.sync_proxy_field.clone()));
         group("privacy-proxy", None, vec![div().w_full().child(Item::new(tr("网络代理", "Proxy").to_string())
             .description(Some(tr("留空则跟随系统代理。连不上时填代理地址，如 127.0.0.1:7890。", "Empty follows the system proxy. Can’t connect? Enter your proxy’s address, like 127.0.0.1:7890.").to_string()))
-            .child(field)).into_any_element()])
+            .wide(true).child(field)).into_any_element()])
     }
 }

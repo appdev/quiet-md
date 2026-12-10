@@ -8,26 +8,32 @@ include!(concat!(env!("OUT_DIR"), "/guides.rs"));
 /// The Simplified Chinese guides (`build.py --lang zh`): documents and index
 /// only, the images are the English library's.
 pub mod zh { include!(concat!(env!("OUT_DIR"), "/guides_zh.rs")); }
+pub mod zh_tw { include!(concat!(env!("OUT_DIR"), "/guides_zh_tw.rs")); }
 
 /// Where the guides keep their pictures and attachments, from the library's top.
 pub const ASSETS: &str = ".assets/guides/";
 
-/// The guides for the interface language: Simplified Chinese gets the
-/// Chinese ones, every other language the English ones.
-pub fn files(chinese: bool) -> Vec<(&'static str, &'static [u8])> {
-    let (en, zh) = bundled();
-    if !chinese { return en.to_vec(); }
-    zh.iter().chain(en.iter().filter(|(n, _)| n.starts_with(".assets/"))).copied().collect()
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Language { En, Zh, ZhTw }
+
+impl Language {
+    pub const ALL: [Self; 3] = [Self::En, Self::Zh, Self::ZhTw];
+    pub fn from_code(code: &str) -> Option<Self> {
+        match code { "en" => Some(Self::En), "zh" => Some(Self::Zh), "zh-TW" | "zh-Hant" => Some(Self::ZhTw), _ => None }
+    }
+    pub fn code(self) -> &'static str { match self { Self::En => "en", Self::Zh => "zh", Self::ZhTw => "zh-TW" } }
+    pub fn folder_name(self) -> &'static str { match self { Self::En => "QingYu Guide", Self::Zh => "轻羽指南", Self::ZhTw => "輕羽指南" } }
+}
+
+/// Both Chinese bundles share the English bundle's assets.
+pub fn files(language: Language) -> Files {
+    let [en, zh, zh_tw] = LATE.get().map_or([FILES, zh::FILES, zh_tw::FILES], |files| files.each_ref().map(Vec::as_slice));
+    let docs = match language { Language::En => return en.to_vec(), Language::Zh => zh, Language::ZhTw => zh_tw };
+    if docs.is_empty() { return en.to_vec(); }
+    docs.iter().chain(en.iter().filter(|(n, _)| n.starts_with(".assets/"))).copied().collect()
 }
 
 type Files = Vec<(&'static str, &'static [u8])>;
 /// The web build's, which come after its first screen (the app's assets-late.bin): empty until then.
-static LATE: std::sync::OnceLock<(Files, Files)> = std::sync::OnceLock::new();
-pub fn set_late(en: Files, zh: Files) { let _ = LATE.set((en, zh)); }
-fn bundled() -> (&'static [(&'static str, &'static [u8])], &'static [(&'static str, &'static [u8])]) {
-    LATE.get().map_or((FILES, zh::FILES), |(en, zh)| (en.as_slice(), zh.as_slice()))
-}
-
-/// The folder an import makes, by the guides' language (the app's other
-/// languages name it through their own tables).
-pub fn folder_name(chinese: bool) -> &'static str { if chinese { "Quiet 指南" } else { "Quiet Guide" } }
+static LATE: std::sync::OnceLock<[Files; 3]> = std::sync::OnceLock::new();
+pub fn set_late(files: [Files; 3]) { let _ = LATE.set(files); }

@@ -1,7 +1,5 @@
-//! What this device keeps for cloud sync, and one sync of a folder, shared by
-//! the app (`src/cloud/runtime.rs`) and the CLI (`quiet sync`), which count as
-//! one device (cloud-sync.md §8): the same session, the same links, the same
-//! sync state, a lock per folder so the two never sync it at once.
+//! The former Quiet sync device layout and its protocol implementation.
+//! The native app uses the layout to remove retired configuration on upgrade.
 //!
 //! `<app data>/cloud/<api host>/`: `config.json` (the account, this device's
 //! id, which top-level folders sync with which library), `folders/<key>/`
@@ -242,6 +240,48 @@ impl Home {
     pub fn forget_token(&self) {
         if let Some(e) = self.entry() { let _ = e.delete_credential(); }
         let _ = crate::vfs::remove_file(self.token_file());
+    }
+
+    /// Drop native accounts and folder bindings. Recovery records and object data can still contain edits.
+    #[cfg(not(target_family = "wasm"))]
+    pub fn remove_native_configuration(&self) -> Result<()> {
+        fn remove(path: &Path) -> Result<()> {
+            match std::fs::remove_file(path) {
+                Ok(()) => Ok(()),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                Err(e) => Err(local(path, e)),
+            }
+        }
+
+        let cloud = self.data.join("cloud");
+        match std::fs::symlink_metadata(&cloud) {
+            Ok(m) if m.is_dir() => {},
+            Ok(_) => return Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(local(&cloud, e)),
+        }
+        for item in std::fs::read_dir(&cloud).map_err(|e| local(&cloud, e))? {
+            let item = item.map_err(|e| local(&cloud, e))?;
+            if !item.file_type().map_err(|e| local(&item.path(), e))?.is_dir() { continue }
+            let name = item.file_name();
+            let Some(base) = name.to_str().filter(|name| host(name) == *name) else { continue };
+            let home = Self { data: self.data.clone(), base: base.into(), keychain: self.keychain, ahead: Default::default() };
+            let config = home.config_file();
+            let session = home.token_file();
+            if home.keychain && config.is_file() && let Some(entry) = home.entry() {
+                #[cfg(any(target_os = "android", target_os = "ios"))]
+                use keyring_core::Error::NoEntry;
+                #[cfg(not(any(target_os = "android", target_os = "ios")))]
+                use keyring::Error::NoEntry;
+                match entry.delete_credential() {
+                    Ok(()) | Err(NoEntry) => {},
+                    Err(e) => return Err(local(&config, e)),
+                }
+            }
+            remove(&session)?;
+            remove(&config)?;
+        }
+        remove(&cloud.join("twins.json"))
     }
 
     /// The account calls with this home's session.

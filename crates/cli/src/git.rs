@@ -1,5 +1,5 @@
 //! A folder's Git history from the command line (docs/design/agent-safety-net.md):
-//! `quiet git on|off|always on|off|status`, `quiet log [DOC]`, `quiet revert COMMIT`.
+//! `qingyu git on|off|always on|off|status`, `qingyu log [DOC]`, `qingyu revert COMMIT`.
 //! The recording itself happens in `Session::commit`.
 
 use fdl_core::git_history::{Change, Choices, Decision, History};
@@ -18,12 +18,12 @@ fn folders(s: &Session, only: Option<&str>) -> Vec<(String, std::path::PathBuf, 
 
 fn name(path: &std::path::Path) -> String { path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default() }
 
-/// `quiet git on|off|status [--in FOLDER]`, `quiet git always on|off`.
+/// `qingyu git on|off|status [--in FOLDER]`, `qingyu git always on|off`.
 pub fn git(s: &mut Session, pos: &[String], only: Option<&str>) -> R<Value> {
     let io = |e: anyhow::Error| fail("io", format!("{e:#}"));
     match pos.first().map(String::as_str) {
         Some("always") => {
-            let on = match pos.get(1).map(String::as_str) { Some("on") => true, Some("off") => false, _ => return Err(fail("usage", "quiet git always on|off")) };
+            let on = match pos.get(1).map(String::as_str) { Some("on") => true, Some("off") => false, _ => return Err(fail("usage", "qingyu git always on|off")) };
             Choices::set_always(on).map_err(io)?;
             Ok(json!({ "always": on }))
         }
@@ -49,7 +49,7 @@ pub fn git(s: &mut Session, pos: &[String], only: Option<&str>) -> R<Value> {
             }).collect();
             Ok(json!({ "always": c.always, "folders": list }))
         }
-        Some(x) => Err(fail("usage", format!("quiet git {x}: say on, off, always on|off or status"))),
+        Some(x) => Err(fail("usage", format!("qingyu git {x}: say on, off, always on|off or status"))),
     }
 }
 
@@ -72,7 +72,7 @@ pub fn log(s: &mut Session, doc: Option<&str>, limit: usize) -> R<Value> {
     Ok(json!(all))
 }
 
-/// `quiet revert COMMIT`: undo that commit in whichever folder has it.
+/// `qingyu revert COMMIT`: undo that commit in whichever folder has it.
 pub fn revert(s: &mut Session, commit: &str, take: &[String], dry: bool) -> R<Value> {
     let author = fdl_core::git_history::author_of(&fdl_core::provenance::actor());
     for (_, folder, id) in folders(s, None) {
@@ -84,5 +84,5 @@ pub fn revert(s: &mut Session, commit: &str, take: &[String], dry: bool) -> R<Va
         let r = h.revert(commit, &author, take).map_err(|e| fail("io", format!("{e:#}")))?;
         return Ok(json!({ "commit": commit, "folder": name(&folder), "restored": r.restored, "conflicts": r.conflicts, "revert": r.commit }));
     }
-    Err(fail("not_found", format!("no commit {commit} in any folder's history")).hint("`quiet log` lists them"))
+    Err(fail("not_found", format!("no commit {commit} in any folder's history")).hint("`qingyu log` lists them"))
 }

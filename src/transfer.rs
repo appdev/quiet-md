@@ -20,7 +20,7 @@ pub struct ExportMd {
     pub all: bool,
 }
 
-const MARKDOWN_EXTS: [&str; 4] = ["md", "markdown", "mark", "txt"];
+const MARKDOWN_EXTS: [&str; 6] = ["md", "markdown", "mdown", "mdx", "mark", "txt"];
 
 /// What the header's 导入 menu picks.
 #[derive(Clone, Copy)]
@@ -325,7 +325,7 @@ fn downloads() -> PathBuf {
 
 /// Where to save `name`: the system save panel (Downloads first), or a
 /// scripted answer.
-fn save_path(name: &str, cx: &mut App) -> impl std::future::Future<Output = Option<PathBuf>> + use<> {
+pub(crate) fn save_path(name: &str, cx: &mut App) -> impl std::future::Future<Output = Option<PathBuf>> + use<> {
     let picked = crate::devtools::take_pick().and_then(|p| p.into_iter().next());
     let prompt = picked.is_none().then(|| cx.prompt_for_new_path(&downloads(), Some(name)));
     async move {
@@ -367,9 +367,9 @@ pub(crate) fn import_csv(store: &mut crate::store::Store, path: &Path, parent: O
     let t = crate::table::csv::import(&mut base, name, text);
     base.tables.push(t);
     // The web build has no 数据表 (no SQLite).
-    #[cfg(target_family = "wasm")]
+    #[cfg(all(target_family = "wasm", not(feature = "web-library")))]
     { let _ = (store, parent); anyhow::bail!("数据表 isn't available here") }
-    #[cfg(not(target_family = "wasm"))]
+    #[cfg(any(not(target_family = "wasm"), feature = "web-library"))]
     store.create_table_in(name, &base, parent)
 }
 
@@ -659,7 +659,7 @@ impl Workspace {
         cx.notify();
         let picked = crate::devtools::take_pick();
         let (folders, extensions): (bool, &[&str]) = match kind {
-            ImportKind::Markdown => (false, &["md", "markdown", "mdown"]),
+            ImportKind::Markdown => (false, &["md", "markdown", "mdown", "mdx"]),
             ImportKind::Folder => (true, &[]),
             // A workspace or notebook folder, or a `.sy.zip`.
             ImportKind::SiYuan => (true, &["zip"]),
@@ -955,8 +955,8 @@ impl Workspace {
         let row = self.default_folder();
         let Some((key, mut writer)) = row.as_deref().and_then(|r| self.store.tree_writer(Some(r))) else { return self.show_toast_kind(ToastKind::Error, &crate::shared_store::no_folder().to_string(), cx) };
         let Some(task_guard) = self.store.begin_file_task() else { return };
-        let files = crate::guides::import_files(crate::settings::lang() == crate::settings::Lang::Zh);
-        let name = crate::settings::tr("Quiet 指南", "Quiet Guide");
+        let files = crate::guides::import_files(crate::guides::language(crate::settings::lang()));
+        let name = crate::settings::tr("轻羽指南", "QingYu Guide");
         let task = cx.background_executor().spawn(async move {
             let journal = writer.track_file_changes();
             let done = writer.import_guides(&files, name);
@@ -972,7 +972,7 @@ impl Workspace {
                 match done {
                     Ok(folder) => {
                         w.remember_file_changes(changes, crate::settings::tr("导入开始指南", "Import the guide"));
-                        // 欢迎使用 Quiet: the folder's first page, as a first launch opens it.
+                        // Welcome: the folder's first page, as a first launch opens it.
                         let first = w.level_entries(Some(&folder)).iter().find(|e| e.meta.folder.is_none()).map(|e| e.id.clone());
                         w.reveal_in_tree(&folder);
                         if let Some(id) = &first { w.reveal_in_tree(id); w.open(id, window, cx); }

@@ -28,7 +28,7 @@
 <h2>Two columns for a comparison</h2><grid><column width-ratio="0.5"><callout emoji="👍" background-color="light-green" border-color="green"><p><b>What works well</b></p><ul><li>Local files, available offline</li><li>Documents you can back up yourself</li><li>A native writing interface</li></ul></callout></column><column width-ratio="0.5"><callout emoji="🤔" background-color="light-orange" border-color="orange"><p><b>Things to plan for</b></p><ul><li>Syncing between computers needs an account</li><li>You are responsible for backups</li><li>No editing together in real time</li></ul></callout></column></grid>
 <h2>Three columns for a workflow</h2><grid><column width-ratio="0.3333"><h3>Capture</h3><p>Press <code>⌘ ⇧ N</code> for a new note window and write down the idea.</p></column><column width-ratio="0.3333"><h3>Organize</h3><p>Group related pages and pin the essentials and useful references.</p></column><column width-ratio="0.3334"><h3>Return</h3><p>Search with <code>⌘ J</code> and follow backlinks to connected notes.</p></column></grid>
 <h2>Adjust the widths</h2><p>Drag the gap between columns. Widths gently snap near equal splits and simple proportions.</p>
-<grid><column width-ratio="0.3"><p><b>Project</b></p><p><b>Timeline</b></p><p><b>Goal</b></p></column><column width-ratio="0.7"><p>Quiet</p><p>October–December 2026</p><p>A calm, reliable writing tool that keeps your notes in your hands</p></column></grid>
+<grid><column width-ratio="0.3"><p><b>Project</b></p><p><b>Timeline</b></p><p><b>Goal</b></p></column><column width-ratio="0.7"><p>QingYu</p><p>October–December 2026</p><p>A calm, reliable writing tool that keeps your notes in your hands</p></column></grid>
 <h2>Add or remove columns</h2><ul><li>Hover between columns and click the plus control to add one, up to ten columns.</li><li>Remove all content from a column to remove that column. When only one remains, the layout returns to ordinary blocks.</li></ul>
 <h1>Inline code</h1><p>Use inline code for commands, filenames and function names: <code>brew install ripgrep</code> or <code>~/.zshrc</code>. Wrap text in backticks as you type, or select it and press <code>⌘ ⌃ C</code>.</p>
 <h1>Code blocks</h1><h2>Insert a block</h2><ul><li>Type three backticks at the start of a line, then Space or Enter. Add a language, as in <code>```python</code>, to select it immediately.</li><li>Choose Code block from the slash menu, or press <code>⌘ ⌥ C</code>.</li><li>Use the block menu to turn an existing paragraph into code.</li></ul>
@@ -79,11 +79,11 @@ ORDER  BY 1;</code></pre>
 }</code></pre>
 <pre lang="bash" caption="Back up your documents"><code># Create a dated archive of your documents.
 cd ~/Documents
-tar -czf "Quiet-$(date +%F).tar.gz" "Quiet Notes"</code></pre>
+tar -czf "QingYu-$(date +%F).tar.gz" "Quiet Notes"</code></pre>
 <h2>Names and wrapping</h2><p>Click the caption above a code block to give it a filename or a useful description. Long lines scroll horizontally by default. Enable wrapping in the block's controls when you would rather read them without scrolling.</p>
 <pre lang="plaintext" caption="Example error log" wrap="true"><code>2026-11-01 09:42:17.381 ERROR [save] No space left on device. The document remains unsaved; free some space and save again.</code></pre>
 <h2>Copy and fold</h2><ul><li>The copy button copies the complete code block without its line numbers.</li><li>Use the triangle on the left to fold a long block.</li><li>The document theme controls line numbers. Craft, Feishu and Obsidian show them; Notion does not.</li></ul>
-<h1>Mermaid diagrams</h1><p>Mermaid describes a diagram in a few lines of text. Set a code block's language to Mermaid (or type <code>```mermaid</code> and a space at the start of a line) and Quiet draws the code as a diagram. Changing the diagram means changing the words: no boxes to drag, no arrows to line up.</p>
+<h1>Mermaid diagrams</h1><p>Mermaid describes a diagram in a few lines of text. Set a code block's language to Mermaid (or type <code>```mermaid</code> and a space at the start of a line) and QingYu draws the code as a diagram. Changing the diagram means changing the words: no boxes to drag, no arrows to line up.</p>
 <pre lang="mermaid"><code>flowchart LR
   A[Write] --&gt; B{Ready?}
   B -- Yes --&gt; C[Publish]
@@ -109,7 +109,7 @@ tar -czf "Quiet-$(date +%F).tar.gz" "Quiet Notes"</code></pre>
 <h2>The ones you will use most</h2><h3>Sequence diagram</h3><p>Who passes what to whom, in order:</p>
 <pre lang="mermaid"><code>sequenceDiagram
   participant U as You
-  participant Q as Quiet
+  participant Q as QingYu
   U-&gt;&gt;Q: Open a note
   Q--&gt;&gt;U: Show it
   U-&gt;&gt;Q: Type
@@ -130,7 +130,7 @@ tar -czf "Quiet-$(date +%F).tar.gz" "Quiet Notes"</code></pre>
   "Tidying" : 25</code></pre>
 <h3>Mind map</h3><p>Indentation sets the level: one step further right is one level down.</p>
 <pre lang="mermaid"><code>mindmap
-  root((Quiet))
+  root((QingYu))
     Write
       Paragraphs
       Tables

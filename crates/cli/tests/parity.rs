@@ -29,7 +29,7 @@ fn library(docs: &[(&str, &str)]) -> PathBuf {
 }
 
 fn quiet(lib: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_quiet")).env("QUIET_NO_TELEMETRY", "1").env("QUIET_MD_OPEN_LOG", lib.with_extension("open.log")).arg("--library").arg(lib).args(args).output().unwrap()
+    Command::new(env!("CARGO_BIN_EXE_qingyu")).env("QUIET_NO_TELEMETRY", "1").env("QUIET_MD_OPEN_LOG", lib.with_extension("open.log")).arg("--library").arg(lib).args(args).output().unwrap()
 }
 
 fn ok(lib: &Path, args: &[&str]) -> String {
@@ -69,7 +69,7 @@ fn top_folders(names: &[&str]) -> (Vec<PathBuf>, PathBuf) {
 }
 
 fn tops(file: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_quiet")).env("QUIET_NO_TELEMETRY", "1").env_remove("QUIET_MD_HOME").env("QUIET_MD_FOLDERS", file).args(args).output().unwrap()
+    Command::new(env!("CARGO_BIN_EXE_qingyu")).env("QUIET_NO_TELEMETRY", "1").env_remove("QUIET_MD_HOME").env("QUIET_MD_FOLDERS", file).args(args).output().unwrap()
 }
 
 fn tops_ok(file: &Path, args: &[&str]) -> String {
@@ -388,7 +388,7 @@ fn board_elements_arranged() {
 #[test]
 fn batch_is_one_commit() {
     let lib = library(&[("Plan", "x")]);
-    let run = |lib: &Path, list: &str| Command::new(env!("CARGO_BIN_EXE_quiet")).env("QUIET_NO_TELEMETRY", "1").arg("--library").arg(lib).args(["--json", "batch", list]).output().unwrap();
+    let run = |lib: &Path, list: &str| Command::new(env!("CARGO_BIN_EXE_qingyu")).env("QUIET_NO_TELEMETRY", "1").arg("--library").arg(lib).args(["--json", "batch", list]).output().unwrap();
     let o = run(&lib, r#"[{"op":"mkdir","args":{"name":"F"}},{"op":"create","args":{"title":"A","md":"hi"}},{"op":"pin","args":{"doc":"Plan"}}]"#);
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     let v: Value = serde_json::from_slice(&o.stdout).unwrap();

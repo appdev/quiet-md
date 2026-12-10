@@ -43,17 +43,22 @@ pub struct PropsUi {
     pub edit: Option<(PropEdit, Entity<TextField>, Subscription)>,
     /// Where each name was drawn (last frame), for its menu.
     pub key_bounds: Rc<RefCell<HashMap<String, Bounds<Pixels>>>>,
+    /// Where each value was drawn, for a date's calendar.
+    pub val_bounds: Rc<RefCell<HashMap<String, Bounds<Pixels>>>>,
 }
 
+/// A name as typed, without the `:` (or `：`) a YAML habit puts after it.
+fn key_typed(s: &str) -> &str { s.trim().trim_end_matches([':', '：']).trim_end() }
+
 /// A list item's chip colour: the same words, the same colour, on every page.
-fn slot(s: &str) -> usize { s.bytes().fold(7usize, |h, b| h.wrapping_mul(31).wrapping_add(b as usize)) % 9 }
+pub(crate) fn slot(s: &str) -> usize { s.bytes().fold(7usize, |h, b| h.wrapping_mul(31).wrapping_add(b as usize)) % 9 }
 
 impl Editor {
     fn props_src(&self) -> String { self.core.doc.props.clone().unwrap_or_default() }
 
     /// Whether the panel shows: there are properties, or one is being added.
     pub(super) fn has_props_panel(&self) -> bool {
-        !props::is_empty(&self.props_src()) || matches!(self.props_ui.edit, Some((PropEdit::NewKey | PropEdit::Source, ..)))
+        !props::parse(&self.props_src()).is_empty() || matches!(self.props_ui.edit, Some((PropEdit::NewKey | PropEdit::Source, ..)))
     }
 
     /// Writes `yaml` as the page's properties: one undo step.
@@ -98,7 +103,7 @@ impl Editor {
         let Some((what, f, _)) = &self.props_ui.edit else { return };
         let (what, f) = (what.clone(), f.clone());
         match ev {
-            TextFieldEvent::Cancel => { self.props_ui.edit = None; self.refocus_page(window, cx); }
+            TextFieldEvent::Cancel => { self.props_ui.edit = None; self.close_date_menu(); self.refocus_page(window, cx); }
             // a list takes item after item; ⏎ on an empty one ends it
             TextFieldEvent::Submit if matches!(what, PropEdit::Item(_)) && !f.read(cx).text.trim().is_empty() => {
                 self.commit_prop_edit(window, cx);
@@ -128,6 +133,7 @@ impl Editor {
     /// new property's name, which moves on to its value).
     pub(super) fn commit_prop_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some((what, f, _)) = self.props_ui.edit.take() else { return };
+        self.close_date_menu();
         let text = f.read(cx).text.clone();
         let src = self.props_src();
         match what {
@@ -135,9 +141,9 @@ impl Editor {
                 let kind = props::get(&src, &k).and_then(|p| p.value.kind(&k)).unwrap_or(Kind::Text);
                 self.write_props(props::set(&src, &k, &Value::typed(kind, &text)), window, cx);
             }
-            PropEdit::Key(k) => self.write_props(props::rename(&src, &k, &text), window, cx),
+            PropEdit::Key(k) => self.write_props(props::rename(&src, &k, key_typed(&text)), window, cx),
             PropEdit::NewKey => {
-                let k = text.trim().to_string();
+                let k = key_typed(&text).to_string();
                 if k.is_empty() { cx.notify(); return }
                 if props::get(&src, &k).is_none() {
                     let v = if props::LIST_KEYS.contains(&k.as_str()) { Value::List(vec![]) } else { Value::Text(String::new()) };
@@ -171,6 +177,60 @@ impl Editor {
     fn set_prop(&mut self, key: &str, v: Value, window: &mut Window, cx: &mut Context<Self>) {
         let src = self.props_src();
         self.write_props(props::set(&src, key, &v), window, cx);
+    }
+
+    fn close_date_menu(&mut self) { if matches!(self.menu, Some(Menu::PropDate { .. })) { self.menu = None } }
+
+    /// A date or date-time value clicked: typed into where it is, a calendar under it.
+    fn open_date(&mut self, key: String, shown: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.start_prop_edit(PropEdit::Value(key.clone()), &shown, window, cx);
+        let t = crate::design::calendar::today();
+        let month = if props::is_date(shown.get(..10).unwrap_or("")) { (shown[..4].parse().unwrap_or(t.0), shown[5..7].parse().unwrap_or(t.1)) } else { (t.0, t.1) };
+        self.menu = Some(Menu::PropDate { key, month });
+        cx.notify();
+    }
+
+    /// A day picked in the calendar (None: 清除): the value, a date-time keeping its time.
+    fn pick_date(&mut self, key: &str, day: Option<crate::design::calendar::Day>, window: &mut Window, cx: &mut Context<Self>) {
+        self.props_ui.edit = None;
+        self.menu = None;
+        let src = self.props_src();
+        let Some(p) = props::get(&src, key) else { return };
+        let v = match (p.value.kind(key), day) {
+            (Some(Kind::DateTime), Some((y, m, d))) => {
+                let time = match &p.value { Value::DateTime(s) if s.len() >= 16 => s[11..16].to_string(), _ => "00:00".into() };
+                Value::DateTime(format!("{y:04}-{m:02}-{d:02}T{time}"))
+            }
+            (Some(Kind::DateTime), None) => Value::DateTime(String::new()),
+            (_, Some((y, m, d))) => Value::Date(format!("{y:04}-{m:02}-{d:02}")),
+            (_, None) => Value::Date(String::new()),
+        };
+        self.write_props(props::set(&src, key, &v), window, cx);
+        self.refocus_page(window, cx);
+    }
+
+    /// shadcn's DatePicker under a date's value: the calendar, 今天 and 清除.
+    pub(super) fn prop_date_menu(&self, key: &str, month: (i64, u32), cx: &mut Context<Self>) -> Option<AnyElement> {
+        let b = self.props_ui.val_bounds.borrow().get(key).copied()?;
+        // the day typed so far, else the value's
+        let typed = self.props_ui.edit.as_ref().map(|(_, f, _)| f.read(cx).text.trim().to_string()).unwrap_or_default();
+        let day = typed.get(..10).filter(|d| props::is_date(d)).map(|d| (d[..4].parse().unwrap_or(0), d[5..7].parse().unwrap_or(1), d[8..10].parse().unwrap_or(1)));
+        let me = cx.entity().downgrade();
+        let (k1, k2, k3, k4) = (key.to_string(), key.to_string(), key.to_string(), key.to_string());
+        let (w1, w2, w3, w4) = (me.clone(), me.clone(), me.clone(), me);
+        let cal = crate::design::Calendar::new("prop-cal", month.0, month.1).selected(day)
+            .on_pick(move |d, window, cx| { let k = k1.clone(); let _ = w1.update(cx, |e, cx| e.pick_date(&k, Some(d), window, cx)); })
+            .on_month(move |y, m, _, cx| { let k = k2.clone(); let _ = w2.update(cx, |e, cx| { e.menu = Some(Menu::PropDate { key: k, month: (y, m) }); cx.notify() }); });
+        let foot = div().px(px(12.)).pb(px(12.)).flex().justify_between()
+            .child(Button::outline("prop-cal-today").sized(ButtonSize::Xs).label(crate::settings::text("今天"))
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_click(move |_, window, cx| { let k = k3.clone(); let _ = w3.update(cx, |e, cx| e.pick_date(&k, Some(crate::design::calendar::today()), window, cx)); }))
+            .child(Button::ghost("prop-cal-clear").sized(ButtonSize::Xs).label(crate::settings::text("清除"))
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_click(move |_, window, cx| { let k = k4.clone(); let _ = w4.update(cx, |e, cx| e.pick_date(&k, None, window, cx)); }));
+        let pop = Popover::new("prop-date").p(px(0.)).on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).child(cal).child(foot);
+        let (pos, corner) = crate::design::hang(b, crate::design::Align::Start, None);
+        Some(at(self.rel(pos), corner, pop))
     }
 
     fn open_prop_menu(&mut self, key: String, cx: &mut Context<Self>) {
@@ -211,6 +271,7 @@ impl Editor {
         }
         let bounds = self.props_ui.key_bounds.clone();
         bounds.borrow_mut().clear();
+        self.props_ui.val_bounds.borrow_mut().clear();
         let mut seen = std::collections::HashSet::new();
         for p in props::parse(&src) {
             if !seen.insert(p.key.clone()) { continue }
@@ -232,7 +293,10 @@ impl Editor {
                         .into_any_element()
                 }
             };
-            let value_cell = self.prop_value_el(&key, &p.value, kind, editing.as_ref(), cx);
+            let rec = self.props_ui.val_bounds.clone();
+            let k = key.clone();
+            let value_cell = div().flex_1().min_w_0().flex().relative().child(self.prop_value_el(&key, &p.value, kind, editing.as_ref(), cx))
+                .child(canvas(move |b, _, _| { rec.borrow_mut().insert(k.clone(), b); }, |_, _, _, _| {}).absolute().inset_0());
             panel = panel.child(div().flex().items_start().gap(px(4.)).child(key_cell).child(value_cell));
         }
         if !ro {
@@ -275,7 +339,12 @@ impl Editor {
                             let mut items = props::get(&src, &k).map(|p| p.value.items()).unwrap_or_default();
                             if i < items.len() { items.remove(i); }
                             e.write_props(props::set(&src, &k, &Value::List(items)), window, cx);
-                        }))));
+                        }))
+                        // a tag (not being edited): the pages with it, in 搜索
+                        .when(!adding && matches!(key, "tags" | "tag"), |c| { let t = it.clone(); c.cursor_pointer().on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| {
+                            cx.stop_propagation();
+                            cx.emit(super::view::EditorEvent::Search(format!("tag:{}", t.trim_start_matches('#'))));
+                        })) })));
                 }
                 if let Some((_, f)) = editing.filter(|_| adding) {
                     d = d.child(div().min_w(px(80.)).flex_1().child(field(f)));
@@ -301,7 +370,9 @@ impl Editor {
                 let hint = match kind { Some(Kind::Date) => "YYYY-MM-DD", Some(Kind::DateTime) => "YYYY-MM-DDTHH:MM", Some(Kind::Number) => "0", _ => crate::settings::text("空") };
                 cell(format!("prop-val-{key}"))
                     .child(div().overflow_hidden().whitespace_nowrap().text_ellipsis().when(empty, |d| d.text_color(color::placeholder())).child(if empty { hint.to_string() } else { shown.clone() }))
-                    .when(!ro, |d| d.hover(|s| s.bg(color::accent())).on_click(cx.listener(move |e, _, window, cx| e.start_prop_edit(PropEdit::Value(k.clone()), &shown, window, cx))))
+                    .when(!ro, |d| d.hover(|s| s.bg(color::accent())).on_click(cx.listener(move |e, _, window, cx| {
+                        if matches!(kind, Some(Kind::Date | Kind::DateTime)) { e.open_date(k.clone(), shown.clone(), window, cx) } else { e.start_prop_edit(PropEdit::Value(k.clone()), &shown, window, cx) }
+                    })))
                     .into_any_element()
             }
         }

@@ -4,25 +4,25 @@
 <table><colgroup><col width="220"/><col width="470"/></colgroup><thead><tr><th><p>格式</p></th><th><p>导入效果</p></th></tr></thead><tbody><tr><td><p>Markdown</p></td><td><p>仍以 Markdown 文件保存在文档文件夹中。标题、列表、任务、代码、引用、表格、链接和图片都会变成可编辑的块。</p></td></tr><tr><td><p>纯文本</p></td><td><p>按导入器支持的 Markdown 语法导入文字。</p></td></tr><tr><td><p>飞书 DocxXML</p></td><td><p>保留支持的富文本、高亮块、分栏、表格和行内对象。</p></td></tr></tbody></table>
 <ul><li>文件名会作为文档标题。</li><li>Markdown 中以相对路径或 file 链接引用的本地图片，会被复制到文档文件夹中。</li><li>文件无法读取或格式不支持时，会提示导入失败，已有的笔记不会被替换。</li></ul><callout emoji="📋" background-color="light-blue" border-color="blue"><p>也可以直接粘贴到已有页面中。结构化内容会保留支持的格式，Markdown 文本会自动转换。按 <code>⌘ ⇧ V</code> 粘贴为纯文本。</p></callout>
 <h2>导入文件夹</h2><p>在“文件”菜单中选择“导入文件夹…”。这个文件夹会连同子文件夹一起出现在侧栏中，其中的 Markdown 和 DocxXML 文件按名称顺序变成文档。隐藏文件夹和 <code>node_modules</code> 会被跳过，原文件夹不会有任何改动。</p>
-<h2>从其他应用导入</h2><p>在“文件”菜单或加号菜单的 导入 › 中选择“从其他应用导入…”。窗口里列出 Obsidian、思源笔记、Typora 和其他 Markdown 文件夹，还有在这台电脑上找到的库，点一下就能导入，原来的文件保持不变。</p><ul><li><b>思源笔记：</b>选择工作空间、笔记本文件夹或导出的 <code>.sy.zip</code> 文件，也可以把它们直接拖到文件夹页或侧栏的文件夹上。数据库会变成数据表，字段、选项、关联、汇总和各个视图都带过来；换了做法的地方列在导入报告里。</li><li><b>Obsidian：</b>可以“原位打开（推荐）”，和 Obsidian 共用同一份文件，详见 <cite type="doc" href="../Markdown 文件/Quiet 里的 Markdown.xml" file-type="docx">Quiet 里的 Markdown</cite>；也可以“导入一份副本”。</li><li><b>Typora 和其他 Markdown 文件夹：</b>选择放 Markdown 的文件夹，复制一份进来。</li></ul>
+<h2>从其他应用导入</h2><p>在“文件”菜单或加号菜单的 导入 › 中选择“从其他应用导入…”。窗口里列出 Obsidian、思源笔记、Typora 和其他 Markdown 文件夹，还有在这台电脑上找到的库，点一下就能导入，原来的文件保持不变。</p><ul><li><b>思源笔记：</b>选择工作空间、笔记本文件夹或导出的 <code>.sy.zip</code> 文件，也可以把它们直接拖到文件夹页或侧栏的文件夹上。数据库会变成数据表，字段、选项、关联、汇总和各个视图都带过来；换了做法的地方列在导入报告里。</li><li><b>Obsidian：</b>可以“原位打开（推荐）”，和 Obsidian 共用同一份文件，详见 <cite type="doc" href="../Markdown 文件/轻羽里的 Markdown.xml" file-type="docx">轻羽里的 Markdown</cite>；也可以“导入一份副本”。</li><li><b>Typora 和其他 Markdown 文件夹：</b>选择放 Markdown 的文件夹，复制一份进来。</li></ul>
 <h2>从 CSV 新建数据库</h2><p>在加号菜单里选 导入 › 从 CSV 新建数据库…，选一个 CSV 或 TSV 文件，它会变成一个数据库：第一行是字段名，每个字段的类型按内容自动判断。数据库的用法见 <cite type="doc" href="../数据库/数据库：记录、字段与筛选.xml" file-type="docx">数据库：记录、字段与筛选</cite>。</p>
-<p>想在原位置编辑 Markdown 文件、不导入，见 <cite type="doc" href="../Markdown 文件/Quiet 里的 Markdown.xml" file-type="docx">Quiet 里的 Markdown</cite>。</p>
-<h1>导出</h1><p>打开文档的“更多”菜单，或右键点击侧栏中的条目，选择下载格式。</p><h2>PDF</h2><p>PDF 导出按 A4 纸张排版，保留文档样式、图片和表格。适合分享只读副本，或检查打印效果。</p><h2>Markdown</h2><p>Markdown 导出的两种方式，以及富文本排版怎样写进 Markdown，见 <cite type="doc" href="../Markdown 文件/Quiet 里的 Markdown.xml" file-type="docx">Quiet 里的 Markdown</cite>。</p><h2>打印</h2><p>在文档菜单中选择“打印”，会打开系统的打印对话框。可以在那里选择打印机，或存储为 PDF。</p>
-<h1>文档文件夹</h1><p>默认位置是 <code>~/Documents/Quiet Notes</code>（旧版本建的文档库仍在 <code>~/Documents/Quiet.md</code>），首次打开 Quiet 时也可以另选位置。在 设置 › 同步 中可以看到它在哪里。它就是一个普通文件夹，你在访达里看到的，就是侧栏里显示的。想同时使用另一个文件夹，点击侧栏顶部的“添加文件夹”（或按 <code>⌘ ⇧ O</code>）选择它，在选择窗口里也可以新建文件夹：它会和这个文件夹并列显示在侧栏里，文件仍留在原处。</p><pre lang="plaintext" caption="~/Documents/Quiet Notes"><code>Quiet Notes/
+<p>想在原位置编辑 Markdown 文件、不导入，见 <cite type="doc" href="../Markdown 文件/轻羽里的 Markdown.xml" file-type="docx">轻羽里的 Markdown</cite>。</p>
+<h1>导出</h1><p>打开文档的“更多”菜单，或右键点击侧栏中的条目，选择下载格式。</p><h2>PDF</h2><p>PDF 导出按 A4 纸张排版，保留文档样式、图片和表格。适合分享只读副本，或检查打印效果。</p><h2>Markdown</h2><p>Markdown 导出的两种方式，以及富文本排版怎样写进 Markdown，见 <cite type="doc" href="../Markdown 文件/轻羽里的 Markdown.xml" file-type="docx">轻羽里的 Markdown</cite>。</p><h2>打印</h2><p>在文档菜单中选择“打印”，会打开系统的打印对话框。可以在那里选择打印机，或存储为 PDF。</p>
+<h1>文档文件夹</h1><p>默认位置是 <code>~/Documents/Quiet Notes</code>（旧版本建的文档库仍在 <code>~/Documents/Quiet.md</code>）。在桌面端，打开 设置 › 存储与同步 › 存储 可以查看当前路径和存储用量。点击“更改”可原地打开另一个文件夹，选择窗口也可以新建文件夹。侧栏显示当前选中的笔记库。</p><pre lang="plaintext" caption="~/Documents/Quiet Notes"><code>Quiet Notes/
 ├── 工作/              侧栏里的文件夹，在这里也是文件夹
 │   ├── 周会.xml       每篇文档一个文件，以标题命名
 │   └── 计划.md        Markdown 文档仍是 Markdown
 ├── 想法.xml
 ├── .assets/           图片和附件（隐藏）
-└── .quiet/            Quiet 自己的数据（隐藏）
+└── .quiet/            轻羽自己的数据（隐藏）
     ├── meta/          置顶、排序和日期，每台设备一个文件夹
     ├── trash/         已删除的文档
     ├── history/       每篇文档的历史版本
     ├── themes/        自定义 CSS 主题
     ├── .gitignore     不进 Git 的本机文件
     └── preferences.json, shortcuts.json</code></pre>
-<p>文档文件使用 DocxXML 格式，Markdown 文档则保存为 Markdown。文档之间的链接以相对路径保存，所以复制整个文件夹后，链接依然有效。你可以用任何编辑器查看这些文件；要在应用外修改，请先退出 Quiet。</p>
-<p>旧版本的文档库首次打开时，会迁移到这种布局。如果它位于 iCloud 云盘、Dropbox 等同步文件夹中，Quiet 会先征求你的同意，因为别的电脑上可能还在运行旧版本。旧布局会在 <code>.quiet</code> 中保留 30 天。</p>
+<p>文档文件使用 DocxXML 格式，Markdown 文档则保存为 Markdown。文档之间的链接以相对路径保存，所以复制整个文件夹后，链接依然有效。你可以用任何编辑器查看这些文件；要在应用外修改，请先退出轻羽。</p>
+<p>旧版本的文档库首次打开时，会迁移到这种布局。如果它位于 iCloud 云盘、Dropbox 等同步文件夹中，轻羽会先征求你的同意，因为别的电脑上可能还在运行旧版本。旧布局会在 <code>.quiet</code> 中保留 30 天。</p>
 <h2>保存与冲突</h2><ul><li><b>自动保存：</b>停顿片刻后自动写入修改。替换文档前，会先写入一个临时文件。</li><li><b>出错一目了然：</b>保存失败的文档会一直标记为未保存。切换文档或退出前，应用会询问你如何处理。</li><li><b>元数据备份：</b><code>.quiet/meta/</code> 里的每个文件都留有一份 <code>.bak</code>，可用于恢复无法读取的文件。</li><li><b>版本历史：</b>在 ⋯ 菜单中打开“版本历史”，文档的历史版本按时间倒序、按天分组列出。选中一个版本，笔记会在原位以只读方式显示它，新增或改写的块会着色标出；按 Esc 回到当前内容。你可以给版本命名以便日后查找，也可以恢复它或另存为副本。保留的份数在 设置 › 编辑 中设置。</li><li><b>多窗口：</b>同一应用进程中的窗口会共享修改。独立运行的实例保存前，会把磁盘上的文档和自己打开时的版本进行比对。有冲突的保存会被拒绝，不会覆盖较新的内容；请先导出未保存的内容，再重新打开。</li></ul>
-<h2>备份</h2><p>备份时要包含整个文档文件夹（包括隐藏文件夹），而不仅仅是文档文件。只要“文稿”文件夹在时间机器的备份范围内，它也会一并受到保护。如需手动归档，先退出 Quiet，再运行：</p><pre lang="bash" caption="按日期命名的文档备份"><code>cd ~/Documents &amp;&amp; tar -czf "Quiet-$(date +%F).tar.gz" "Quiet Notes"</code></pre><p>同步服务不能代替备份。不要在两台电脑上同时编辑同一份同步的文档：本地文件锁无法协调不同的电脑。</p>
-<h2>迁移到另一台 Mac</h2><ol><li>在旧 Mac 上按 <code>⌘ Q</code> 退出 Quiet。</li><li>把完整的文档文件夹拷贝到新 Mac 的“文稿”文件夹中。</li><li>然后打开 Quiet。这个文件夹包含你的文档、目录结构、主题和快捷键。</li></ol><callout emoji="🧩" background-color="light-purple" border-color="purple"><p>在访达中放进这个文件夹的 Markdown 和 DocxXML 文件，也会显示为文档。用这种方式添加大量文件之前，请先做好备份。</p></callout><hr/><p>下一篇：<cite type="doc" href="个性化：主题与快捷键.xml" file-type="docx">个性化：主题与快捷键</cite>。</p>
+<h2>备份</h2><p>备份时要包含整个文档文件夹（包括隐藏文件夹），而不仅仅是文档文件。只要“文稿”文件夹在时间机器的备份范围内，它也会一并受到保护。如需手动归档，先退出轻羽，再运行：</p><pre lang="bash" caption="按日期命名的文档备份"><code>cd ~/Documents &amp;&amp; tar -czf "轻羽-$(date +%F).tar.gz" "Quiet Notes"</code></pre><p>同步服务不能代替备份。不要在两台电脑上同时编辑同一份同步的文档：本地文件锁无法协调不同的电脑。</p>
+<h2>迁移到另一台 Mac</h2><ol><li>在旧 Mac 上按 <code>⌘ Q</code> 退出轻羽。</li><li>把完整的文档文件夹拷贝到新 Mac 的“文稿”文件夹中。</li><li>然后打开轻羽。这个文件夹包含你的文档、目录结构、主题和快捷键。</li></ol><callout emoji="🧩" background-color="light-purple" border-color="purple"><p>在访达中放进这个文件夹的 Markdown 和 DocxXML 文件，也会显示为文档。用这种方式添加大量文件之前，请先做好备份。</p></callout><hr/><p>下一篇：<cite type="doc" href="个性化：主题与快捷键.xml" file-type="docx">个性化：主题与快捷键</cite>。</p>

@@ -72,11 +72,11 @@ const TILE_SHADOW: f32 = 30.;
 const LABEL_W: f32 = 72.;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum PageView { Grid, List, Masonry }
+pub(crate) enum PageView { Grid, List, Masonry, Table }
 impl PageView {
-    fn key(self) -> &'static str { match self { Self::Grid => "grid", Self::List => "list", Self::Masonry => "masonry" } }
-    fn of(key: &str) -> Option<Self> { match key { "grid" => Some(Self::Grid), "list" => Some(Self::List), "masonry" => Some(Self::Masonry), _ => None } }
-    pub(crate) fn icon(self) -> &'static str { match self { Self::Grid => "view-grid", Self::List => "view-list", Self::Masonry => "view-masonry" } }
+    fn key(self) -> &'static str { match self { Self::Grid => "grid", Self::List => "list", Self::Masonry => "masonry", Self::Table => "table" } }
+    fn of(key: &str) -> Option<Self> { match key { "grid" => Some(Self::Grid), "list" => Some(Self::List), "masonry" => Some(Self::Masonry), "table" => Some(Self::Table), _ => None } }
+    pub(crate) fn icon(self) -> &'static str { match self { Self::Grid => "view-grid", Self::List => "view-list", Self::Masonry => "view-masonry", Self::Table => "doc-table" } }
 }
 
 /// A folder's view and its 瀑布流 settings as kept on disk; what is unset is the default.
@@ -90,6 +90,9 @@ struct Look {
     gap: Option<f32>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     deep: bool,
+    /// 表格 (文件夹表): its views, as `folder::views_json` writes them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    table: Option<String>,
 }
 impl Look {
     fn size(&self) -> f32 { self.size.unwrap_or(SIZE_DEFAULT).clamp(0., 1.) }
@@ -183,7 +186,7 @@ pub(crate) struct Masonry {
 
 impl Default for Masonry {
     fn default() -> Self {
-        Masonry { scroll: ScrollHandle::new(), subs_scroll: ScrollHandle::new(), bar: Rc::new(design::ScrollBar::corners(0., design::scroll::WINDOW_R)), looks: Default::default(), scans: Default::default(),
+        Masonry { scroll: ScrollHandle::new(), subs_scroll: ScrollHandle::new(), bar: Rc::new(design::ScrollBar::corners(crate::app::HEADER_H, design::scroll::WINDOW_R)), looks: Default::default(), scans: Default::default(),
             motion: Default::default(), viewer: Default::default(), held: Cell::new(None), hover: Cell::new(None), origin: Default::default(), above: Default::default(), left: Default::default() }
     }
 }
@@ -202,6 +205,9 @@ impl Masonry {
         let mut l = self.looks.borrow_mut();
         f(l.get_or_insert_with(|| std::fs::read(looks_path()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()))
     }
+    /// Folder page `folder`'s 表格 views, as kept.
+    pub(crate) fn table_views(&self, folder: &str) -> Option<String> { self.look(folder).table }
+    pub(crate) fn set_table_views(&self, folder: &str, json: &str) { self.set_look(folder, true, |l| l.table = Some(json.to_string())) }
     fn look(&self, folder: &str) -> Look { self.with_looks(|l| l.get(folder).cloned().unwrap_or_default()) }
     fn set_look(&self, folder: &str, save: bool, f: impl FnOnce(&mut Look)) {
         self.with_looks(|l| {
@@ -280,7 +286,8 @@ impl Workspace {
     /// never set open in.
     pub(crate) fn set_page_view(&mut self, folder: &str, v: PageView) {
         self.folder_page.masonry.set_look(folder, true, |l| l.view = Some(v.key().into()));
-        if v != PageView::Masonry { self.folder_page.grid = v == PageView::Grid; self.save_page_view(); }
+        // 宫格 and 列表 are also what folders never set open in; 瀑布流 and 表格 are a folder's own
+        if matches!(v, PageView::Grid | PageView::List) { self.folder_page.grid = v == PageView::Grid; self.save_page_view(); }
     }
 
     /// The folder page's cards, as they are now: the pages of `entries` that aren't folders and
@@ -486,7 +493,7 @@ impl Workspace {
             .children(els);
         let strip = (!subs.is_empty()).then(|| self.subfolder_strip(&subs, main_w, cx));
         let content = div().id("masonry").size_full().overflow_y_scroll().track_scroll(&mz.scroll)
-            .child(div().flex().flex_col().px(px(SIDE)).pt(px(TOP)).pb(px(48.))
+            .child(div().flex().flex_col().px(px(SIDE)).pt(px(crate::app::HEADER_H + TOP)).pb(px(48.))
                 .children(strip.map(|s| div().flex_none().mt(px(-TILE_ROOM.min(TOP))).pb(px(gap.max(12.) + 4.)).mb(px(6. - TILE_SHADOW)).child(s)))
                 .child(div().relative().child(canvas(move |b, _, _| {
                     // how far below the content's top the cards begin (the scroll offset taken out)
@@ -522,7 +529,7 @@ impl Workspace {
                 .bg(linear_gradient(if left { 90. } else { 270. }, linear_color_stop(bg, 0.3), linear_color_stop(clear, 1.)))
         };
         let list = uniform_list("masonry-subs", 1, cx.processor(move |w, _range: std::ops::Range<usize>, window, cx| {
-            vec![w.subfolder_row(&subs, &scroll, window, cx)]
+            vec![w.subfolder_row(&subs, view_w, &scroll, window, cx)]
         })).h(px(h)).w_full();
         div().relative().mx(px(-SIDE)).h(px(h)).child(list)
             .when(off > 1., |d| d.child(fade(true)))
@@ -530,11 +537,41 @@ impl Workspace {
             .into_any_element()
     }
 
-    fn subfolder_row(&mut self, subs: &[Entry], scroll: &ScrollHandle, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let mut row = div().flex().flex_none().px(px(SIDE)).gap(px(16.)).pt(px(TILE_ROOM)).pb(px(TILE_SHADOW));
-        for e in subs {
-            row = row.child(div().flex_none().w(px(TILE.0)).h(px(TILE.1)).child(if is_subfolder(e) { self.render_folder_card_named(e, TILE.0, TILE.1, window, cx) }
-                else { self.render_doc_card_with(e, TILE.1, false, cx) }));
+    /// 横向虚拟化子文件夹/文档卡片行：只渲染视口内及左右各 2 张缓冲卡片，
+    /// 避免单目录文档数超过缩略图 LRU 上限（128）时每帧全量重算导致主线程卡死。
+    fn subfolder_row(&mut self, subs: &[Entry], view_w: f32, scroll: &ScrollHandle, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        const GAP: f32 = 16.;
+        const BUFFER: usize = 2;
+        let step = TILE.0 + GAP;
+        let total = subs.len();
+        let off = (-f32::from(scroll.offset().x)).max(0.);
+        let first = (((off - SIDE).max(0.) / step).floor() as usize).saturating_sub(BUFFER).min(total);
+        let last = (((off + view_w.max(TILE.0)) / step).ceil() as usize + BUFFER).min(total);
+        let left_w = first as f32 * step;
+        let right_w = if last < total {
+            (total - last) as f32 * step - GAP
+        } else {
+            0.
+        };
+        let mut row = div().flex().flex_none().px(px(SIDE)).pt(px(TILE_ROOM)).pb(px(TILE_SHADOW));
+        if left_w > 0. {
+            row = row.child(div().flex_none().w(px(left_w)).h(px(TILE.1)));
+        }
+        for (idx, e) in subs[first..last].iter().enumerate() {
+            let abs = first + idx;
+            let mut slot = div().flex_none().w(px(TILE.0)).h(px(TILE.1));
+            if abs + 1 < total {
+                slot = slot.mr(px(GAP));
+            }
+            let card = if is_subfolder(e) {
+                self.render_folder_card_named(e, TILE.0, TILE.1, window, cx)
+            } else {
+                self.render_doc_card_with(e, TILE.1, false, cx)
+            };
+            row = row.child(slot.child(card));
+        }
+        if right_w > 0. {
+            row = row.child(div().flex_none().w(px(right_w)).h(px(TILE.1)));
         }
         div().id("masonry-subs-row").w_full().overflow_x_scroll().restrict_scroll_to_axis().track_scroll(scroll).child(row).into_any_element()
     }

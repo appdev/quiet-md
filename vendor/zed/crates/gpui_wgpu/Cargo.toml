@@ -16,9 +16,9 @@ doctest = false
 
 [features]
 default = []
-bench-support = ["gpui/bench-support", "dep:image"]
+bench-support = ["gpui/bench-support"]
 font-kit = ["dep:font-kit"]
-test-support = ["gpui/test-support", "dep:image"]
+test-support = ["gpui/test-support"]
 
 [dependencies]
 gpui = { path = "../gpui", default-features = false }
@@ -45,7 +45,7 @@ image = { version = "0.25.1", default-features = false, features = [
     "tga",
     "tiff",
     "webp",
-], optional = true }
+] }
 log = { version = "0.4", default-features = false, features = ["std"] }
 parking_lot = "0.12.1"
 profiling = "1"

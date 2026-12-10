@@ -6,6 +6,7 @@
 /shared-mock/*
 !/shared-mock/library/
 !/shared-mock/library-zh/
+!/shared-mock/library-zh-tw/
 !/shared-mock/guides/
 
 /dist-release.*

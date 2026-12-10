@@ -82,6 +82,12 @@ struct AppleTextSystemState {
     /// browsers do.
     oblique: HashSet<FontId>,
     oblique_twins: HashMap<FontId, FontId>,
+    /// quiet.md: synthetic bold. Twins that draw with their outline stroked
+    /// as well as filled, for bold text in a family whose heaviest face is
+    /// well short of it (霞鹜文楷 stops at Medium; 小赖, 朱雀仿宋 have only a
+    /// Regular), as browsers and Word do.
+    embolden: HashSet<FontId>,
+    bold_twins: HashMap<FontId, FontId>,
     /// quiet.md: each font at each size it was laid out in. CoreText keeps its
     /// shaping tables, ASCII advances and fallback faces on the CTFont object,
     /// so a fresh copy per line set them all up again: most of the time spent
@@ -105,6 +111,18 @@ fn is_cjk_char(ch: char) -> bool {
 /// WebKit's synthetic oblique, 14°.
 const OBLIQUE_SKEW: f32 = 0.2493;
 
+/// quiet.md: a face this much lighter than the weight asked for is drawn
+/// emboldened (`embolden`): Medium (500) for Bold (700), not for Semibold.
+const SYNTHETIC_BOLD_GAP: f32 = 150.;
+
+/// quiet.md: how much a synthetic bold glyph's outline is stroked, in points
+/// (the stroke straddles the outline, so it grows by half of it all round):
+/// Skia's fake bold, 1/24 of the size at 9pt down to 1/32 at 36pt.
+fn synthetic_bold_stroke(size: f32) -> f32 {
+    let t = ((size - 9.) / 27.).clamp(0., 1.);
+    size * (1. / 24. + t * (1. / 32. - 1. / 24.))
+}
+
 impl AppleTextSystem {
     /// Create a new AppleTextSystem.
     pub fn new() -> Self {
@@ -118,6 +136,8 @@ impl AppleTextSystem {
             postscript_names_by_font_id: HashMap::default(),
             oblique: HashSet::default(),
             oblique_twins: HashMap::default(),
+            embolden: HashSet::default(),
+            bold_twins: HashMap::default(),
             sized: HashMap::default(),
             cjk_fallbacks: HashMap::default(),
         }))
@@ -245,6 +265,9 @@ impl PlatformTextSystem for AppleTextSystem {
             )?;
 
             let mut font_id = candidates[ix];
+            if candidate_properties[ix].weight.0 + SYNTHETIC_BOLD_GAP < font.weight.0 {
+                font_id = lock.bold_twin(font_id);
+            }
             if font.style != FontStyle::Normal && candidate_properties[ix].style == FontkitStyle::Normal {
                 font_id = lock.oblique_twin(font_id);
             }
@@ -489,8 +512,33 @@ impl AppleTextSystemState {
             self.postscript_names_by_font_id.insert(twin, name);
         }
         self.oblique.insert(twin);
+        if self.embolden.contains(&font_id) {
+            self.embolden.insert(twin);
+        }
         self.oblique_twins.insert(font_id, twin);
         twin
+    }
+
+    /// quiet.md: the face drawn emboldened (`embolden`), as `oblique_twin`.
+    fn bold_twin(&mut self, font_id: FontId) -> FontId {
+        if let Some(&twin) = self.bold_twins.get(&font_id) {
+            return twin;
+        }
+        let twin = FontId(self.fonts.len());
+        self.fonts.push(self.fonts[font_id.0].clone());
+        if let Some(name) = self.postscript_names_by_font_id.get(&font_id).cloned() {
+            self.postscript_names_by_font_id.insert(twin, name);
+        }
+        self.embolden.insert(twin);
+        if self.oblique.contains(&font_id) {
+            self.oblique.insert(twin);
+        }
+        self.bold_twins.insert(font_id, twin);
+        twin
+    }
+
+    fn weight(&self, font_id: FontId) -> f32 {
+        font_properties(&self.fonts[font_id.0]).weight.0
     }
 
     fn is_italic(&self, font_id: FontId) -> bool {
@@ -524,6 +572,11 @@ impl AppleTextSystemState {
             let (x0, x1) = (rect.origin.x + k * rect.origin.y, rect.origin.x + rect.size.width + k * (rect.origin.y + rect.size.height));
             rect.origin.x = x0;
             rect.size.width = x1 - x0;
+        }
+        // A stroked glyph reaches half the stroke further all round.
+        if self.embolden.contains(&params.font_id) {
+            let d = (synthetic_bold_stroke(f32::from(params.font_size)) / 2.) as CGFloat;
+            rect = core_graphics::geometry::CGRect::new(&CGPoint::new(rect.origin.x - d, rect.origin.y - d), &core_graphics::geometry::CGSize::new(rect.size.width + 2. * d, rect.size.height + 2. * d));
         }
         // Flip to "origin is top left", as font-kit does.
         let rect = RectF::new(
@@ -611,6 +664,12 @@ impl AppleTextSystemState {
                 cx.set_should_smooth_fonts(true);
             }
             cx.set_gray_fill_color(0.0, 1.0);
+            if self.embolden.contains(&params.font_id) {
+                cx.set_text_drawing_mode(CGTextDrawingMode::CGTextFillStroke);
+                cx.set_rgb_stroke_color(0.0, 0.0, 0.0, 1.0);
+                cx.set_line_width(synthetic_bold_stroke(f32::from(params.font_size)) as CGFloat);
+                cx.set_line_join(core_graphics::context::CGLineJoin::CGLineJoinRound);
+            }
             if self.oblique.contains(&params.font_id) {
                 cx.concat_ctm(core_graphics::geometry::CGAffineTransform::new(1., 0., OBLIQUE_SKEW as CGFloat, 1., 0., 0.));
             }
@@ -640,6 +699,7 @@ impl AppleTextSystemState {
     fn layout_line(&mut self, text: &str, font_size: Pixels, font_runs: &[FontRun]) -> LineLayout {
         // UTF-16 ends of the runs that ask for italics.
         let mut italic_ranges: SmallVec<[(isize, isize); 4]> = SmallVec::new();
+        let mut bold_ranges: SmallVec<[(isize, isize); 4]> = SmallVec::new();
         // quiet.md: UTF-16 ranges of the runs, with their font and size (`cjk_fallbacks`).
         let mut sized_ranges: SmallVec<[(isize, isize, FontId, u32, CTFont); 4]> = SmallVec::new();
         // Construct the attributed string, converting UTF8 ranges to UTF16 ranges.
@@ -668,6 +728,9 @@ impl AppleTextSystemState {
                 let cf_range = CFRange::init(utf16_start, length);
                 if self.is_italic(run.font_id) {
                     italic_ranges.push((utf16_start, utf16_end));
+                }
+                if self.embolden.contains(&run.font_id) {
+                    bold_ranges.push((utf16_start, utf16_end));
                 }
                 let font = &self.fonts[run.font_id.0];
 
@@ -743,6 +806,15 @@ impl AppleTextSystemState {
             let mut font_id = self.id_for_native_font(font.clone());
             // A fallback face for italic text that has no italic of its own.
             let first = run.string_indices().first().copied().unwrap_or(-1);
+            // quiet.md: emboldened text: its own face (which CoreText hands back as the
+            // plain one) and a fallback face lighter than bold are drawn emboldened too.
+            if !self.embolden.contains(&font_id)
+                && !self.is_emoji(font_id)
+                && self.weight(font_id) + SYNTHETIC_BOLD_GAP < 700.
+                && bold_ranges.iter().any(|&(a, b)| (a..b).contains(&first))
+            {
+                font_id = self.bold_twin(font_id);
+            }
             if !self.is_italic(font_id)
                 && !self.is_emoji(font_id)
                 && italic_ranges.iter().any(|&(a, b)| (a..b).contains(&first))

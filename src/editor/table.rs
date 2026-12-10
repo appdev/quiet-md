@@ -35,6 +35,13 @@ pub struct TableUi {
     /// The hovered insert point: (table, between columns?, boundary).
     pub insert: Option<(BlockId, bool, usize)>,
     pub drag: Option<Drag>,
+    /// Lines being moved, as carried with the pointer (worked out as it moves: the bars' places
+    /// are cleared before the table is drawn).
+    pub lift: Option<Lift>,
+    /// A table whose rows or columns were picked from outside it (its bars, a grip): its empty
+    /// 表注 line stays hidden, so the table doesn't move down under the pointer, till the next
+    /// click in the page.
+    pub quiet_caption: Option<BlockId>,
     /// The pointer is on the toolbar's delete button: what would go turns red.
     pub danger: bool,
     pub geo: Geo,
@@ -58,6 +65,19 @@ pub enum Drag {
     /// once the pointer is more than 2px from `from`; a press that never
     /// moves selects just `line`.
     Move { table: BlockId, cols: bool, line: usize, a: usize, b: usize, from: Point<Pixels>, at: Point<Pixels>, started: bool, drop: Option<TableDrop> },
+}
+
+/// Lines `a..=b` of `table` carried `off` along it with the pointer; `lo..hi` is where they are
+/// at rest, from the grid's corner (across the columns or down the rows).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Lift {
+    pub table: BlockId,
+    pub cols: bool,
+    pub a: usize,
+    pub b: usize,
+    pub off: Pixels,
+    pub lo: Pixels,
+    pub hi: Pixels,
 }
 
 /// Where moving lines would go: before line boundary `to`, with the 2px
@@ -174,6 +194,7 @@ impl Editor {
         self.slash = None;
         self.toolbar_hidden = false;
         self.tables.danger = false;
+        if self.core.cell_of(self.core.sel.head.block).is_none_or(|c| c.0 != table) && self.core.cell_sel.is_none_or(|s| s.table != table) { self.tables.quiet_caption = Some(table) }
         let kind = if cols { CellSelKind::Cols } else { CellSelKind::Rows };
         let head = if cols { (0, i) } else { (i, 0) };
         if !shift
@@ -195,6 +216,43 @@ impl Editor {
         self.core.select_cells(CellSel { table, anchor, head, kind });
         self.tables.drag = Some(Drag::Bars { table, cols });
         cx.notify();
+    }
+
+    /// Mouse down on a line's grip (shown on its bar segment while hovered, as the 数据表's row
+    /// handle and Feishu's): that line (or the selected lines it is one of) is picked up at once to
+    /// move; a press that never moves just selects it.
+    fn grip_down(&mut self, table: BlockId, cols: bool, i: usize, p: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        window.focus(&self.focus, cx);
+        self.menu = None;
+        self.slash = None;
+        self.tables.danger = false;
+        if self.core.cell_of(self.core.sel.head.block).is_none_or(|c| c.0 != table) { self.tables.quiet_caption = Some(table) }
+        let kind = if cols { CellSelKind::Cols } else { CellSelKind::Rows };
+        let held = self.core.cell_sel.is_some_and(|s| s.kind == kind)
+            && self.core.cell_range().is_some_and(|(t, r)| t == table && if cols { (r.left..=r.right).contains(&i) } else { (r.top..=r.bottom).contains(&i) });
+        if !held {
+            let head = if cols { (0, i) } else { (i, 0) };
+            self.core.select_cells(CellSel { table, anchor: head, head, kind });
+        }
+        let Some((_, r)) = self.core.cell_range() else { return };
+        let (a, b) = if cols { (r.left, r.right) } else { (r.top, r.bottom) };
+        self.tables.drag = Some(Drag::Move { table, cols, line: i, a, b, from: p, at: p, started: false, drop: None });
+        cx.notify();
+    }
+
+    /// While lines move, how far they are carried with the pointer (along the table only, kept
+    /// within it), from last frame's bar segments.
+    fn table_lift(&self) -> Option<Lift> {
+        let &Some(Drag::Move { table, cols, a, b, from, at, started: true, .. }) = &self.tables.drag else { return None };
+        let geo = self.tables.geo.borrow();
+        let n = (0..).take_while(|i| geo.contains_key(&(table, cols, *i))).count();
+        let (first, last) = (geo.get(&(table, cols, 0))?, geo.get(&(table, cols, n.checked_sub(1)?))?);
+        let (sa, sb) = (geo.get(&(table, cols, a))?, geo.get(&(table, cols, b))?);
+        let o = point(geo.get(&(table, false, 0))?.left(), geo.get(&(table, true, 0))?.top());
+        let d = if cols { at.x - from.x } else { at.y - from.y };
+        let (min, max) = if cols { (first.left() - sa.left(), last.right() - sb.right()) } else { (first.top() - sa.top(), last.bottom() - sb.bottom()) };
+        let (lo, hi) = if cols { (sa.left() - o.x, sb.right() - o.x) } else { (sa.top() - o.y, sb.bottom() - o.y) };
+        Some(Lift { table, cols, a, b, off: d.max(min).min(max), lo, hi })
     }
 
     pub(super) fn table_drag_move(&mut self, p: Point<Pixels>, pressed: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -226,6 +284,7 @@ impl Editor {
     }
 
     fn update_table_drop(&mut self) {
+        if let Some(l) = self.table_lift() { self.tables.lift = Some(l) }
         let Some(Drag::Move { table, cols, a, b, at, started: true, .. }) = self.tables.drag else { return };
         let d = self.table_drop_at(table, cols, a, b, at);
         if let Some(Drag::Move { drop, .. }) = &mut self.tables.drag {
@@ -330,6 +389,7 @@ impl Editor {
     pub(super) fn end_table_drag(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(d) = self.tables.drag.take() else { return };
         self.tables.scrolled = None;
+        self.tables.lift = None;
         match d {
             Drag::Resize { table, col, live, avail, .. } if self.core.table_set_width(table, col, live, avail) => {
                 self.changed_preserving_viewport(window, cx);
@@ -353,16 +413,12 @@ impl Editor {
         cx.notify();
     }
 
-    /// While a column is resized, a layer over the page keeps the cursor;
-    /// moving lines, it also carries the 「共 N 行」 snapshot at the pointer.
+    /// While a column is resized or lines are moved, a layer over the page keeps the cursor.
     pub(super) fn table_drag_overlay(&self) -> Option<AnyElement> {
         let layer = |c: CursorStyle| div().id("table-drag-overlay").absolute().inset_0().occlude().cursor(c);
         let el = match &self.tables.drag {
             Some(Drag::Resize { .. }) => layer(CursorStyle::ResizeLeftRight),
-            &Some(Drag::Move { cols, a, b, at, started: true, .. }) => {
-                let o = self.content_origin.get();
-                layer(CursorStyle::ClosedHand).child(move_snapshot(cols, b - a + 1).left(at.x - o.x).top(at.y - o.y))
-            }
+            Some(Drag::Move { started: true, .. }) => layer(CursorStyle::ClosedHand),
             _ => return None,
         };
         Some(deferred(el).with_priority(4).into_any_element())
@@ -377,43 +433,25 @@ impl Editor {
     }
 }
 
-/// The snapshot under the pointer while lines move: a primary bar with a
-/// 「共 N 行 / 列」 label beside (rows) or below (columns) it.
-fn move_snapshot(cols: bool, n: usize) -> Div {
-    let label = div()
-        .flex()
-        .justify_center()
-        .px(px(10.))
-        .text_size(px(12.))
-        .text_color(Theme::text())
-        .opacity(0.8)
-        .bg(Theme::primary_fill_1())
-        .border_color(Theme::primary())
-        .border_r_1()
-        .border_b_1()
-        .rounded_br(px(2.))
-        .child(if cols { crate::localized_count!(n, "共 {n} 列", "{n} column", "{n} columns") } else { crate::localized_count!(n, "共 {n} 行", "{n} row", "{n} rows") });
-    let bar = div().bg(Theme::primary()).rounded_tl(px(2.));
-    if cols {
-        div()
-            .absolute()
-            .flex()
-            .flex_col()
-            .child(bar.absolute().top(px(-BAR)).left_0().w_full().min_w(px(50.)).h(px(BAR)).rounded_tr(px(2.)))
-            .child(label.min_w(px(50.)).h(px(80.)).line_height(px(70.)).border_l_1().rounded_bl(px(2.)))
-    } else {
-        div()
-            .absolute()
-            .flex()
-            .child(bar.w(px(BAR)).h(px(40.)).rounded_bl(px(2.)))
-            .child(label.min_w(px(100.)).h(px(40.)).line_height(px(40.)).border_t_1().rounded_tr(px(2.)))
-    }
-}
-
 /// Places a child of a row-bar segment `top` px below its top edge, or, for
 /// the boundary under the last row, the same distance from its bottom edge.
 fn place(d: Stateful<Div>, top: f32, h: f32, at_bottom: bool) -> Stateful<Div> {
     if at_bottom { d.bottom(px(-(top + h))).h(px(h)) } else { d.top(px(top)).h(px(h)) }
+}
+
+/// A line's grip, centred on its bar segment: a small card of six dots (three along the bar, two
+/// across), shown while the segment is hovered or its line selected; pressed, it picks the line up.
+fn grip(cols: bool, on: bool, group: SharedString, id: (&'static str, u64)) -> Stateful<Div> {
+    let dots = |n: usize| div().flex().gap(px(2.)).when(!cols, |d| d.flex_col()).children((0..n).map(|_| div().size(px(2.)).rounded_full().bg(Theme::text_placeholder())));
+    let (w, h) = if cols { (20., 12.) } else { (12., 20.) };
+    let card = div().id(id).flex().items_center().justify_center().gap(px(2.)).when(cols, |d| d.flex_col()).w(px(w)).h(px(h))
+        .rounded(px(3.)).bg(Theme::bg_body()).border_1().border_color(Theme::table_line()).cursor(CursorStyle::OpenHand)
+        .child(dots(3)).child(dots(3))
+        .when(!on, |d| d.invisible().group_hover(group, |s| s.visible()));
+    // its own row: across the bar, the card's middle on the bar's
+    div().id((id.0, id.1 ^ 1)).absolute().flex().items_center().justify_center()
+        .map(|d| if cols { d.left_0().right_0().top(px((BAR - h) / 2.)).h(px(h)) } else { d.top_0().bottom_0().left(px((BAR - w) / 2.)).w(px(w)) })
+        .child(card)
 }
 
 fn dot() -> Div {
@@ -530,7 +568,7 @@ impl R<'_> {
 
         // A header row whose cells all end in it stays in view while the
         // table scrolls under it; painted after the body so it covers it.
-        let sticky = t.header_rows > 0 && t.cells().all(|(r, _, c)| r > 0 || c.rowspan <= 1);
+        let sticky = !self.picture_export && t.header_rows > 0 && t.cells().all(|(r, _, c)| r > 0 || c.rowspan <= 1);
         let st = Rc::new(StickyState::default());
         let pin_el = |el: AnyElement, lead: bool| Sticky { child: el, st: st.clone(), lead: lead.then(|| (id, ed.tables.stuck.clone())) }.into_any_element();
         let mut head: Vec<AnyElement> = vec![];
@@ -539,8 +577,13 @@ impl R<'_> {
             grid = grid.child(canvas(move |b, _, _| st.grid.set(b), |_, _, _, _| {}).absolute().top_0().left_0().size_full());
         }
 
+        // Lines being moved ride the pointer over the rest (as the 数据表's rows and columns do): drawn
+        // last, carried along the table, opaque (the pinned header row's would show through), with a shadow under them.
+        let lift = ed.tables.lift.filter(|l| l.table == id && ed.tables.drag.is_some());
+        let (mut lifted, mut head_lifted): (Vec<AnyElement>, Vec<AnyElement>) = (vec![], vec![]);
         for (r, c, cell) in t.cells() {
             let (rs, cs) = (cell.rowspan.max(1) as usize, cell.colspan.max(1) as usize);
+            let carried = lift.filter(|l| if l.cols { c >= l.a && c + cs - 1 <= l.b } else { r >= l.a && r + rs - 1 <= l.b }).map(|l| (l.cols, l.off));
             let w: f32 = widths[c..(c + cs).min(n)].iter().sum();
             let header = r < t.header_rows || (t.header_col && c == 0);
             let selected = range.is_some_and(|g| g.contains(r, c));
@@ -589,11 +632,17 @@ impl R<'_> {
                     .when(r + rs >= t.rows.len() && c == 0, |d| d.rounded_bl(px(table_r)))
                     .when(r + rs >= t.rows.len() && c + cs >= n, |d| d.rounded_br(px(table_r)))
                     .when_some(bg, |d, c| d.bg(c))
-                    .when(selected && moving.is_some(), |d| d.opacity(0.8))
+                    .when(selected && moving.is_some() && carried.is_none(), |d| d.opacity(0.8))
+                    .when_some(carried, |d, (cols, off)| d.map(|d| if cols { d.left(off) } else { d.top(off) }).bg(bg.unwrap_or_else(Theme::bg_body)))
                     // 自动换行 off: one row a line, cut with an ellipsis; the cell being typed in wraps, so all of it can be edited
                     .child(self.blocks(&cell.blocks, Env { width: w - if crate::settings::feishu() { 17. } else { 21. }, nowrap, ..env }, cx))
                     .when(selected && !danger, |d| d.child(div().absolute().inset_0().bg(Theme::selection())));
-            if sticky && r == 0 {
+            if carried.is_some() && sticky && r == 0 {
+                // (over the pinned header row, painted with it)
+                head_lifted.push(pin_el(el.into_any_element(), false));
+            } else if carried.is_some() {
+                lifted.push(el.into_any_element());
+            } else if sticky && r == 0 {
                 head.push(pin_el(el.into_any_element(), head.is_empty()));
             } else {
                 grid = grid.child(el);
@@ -654,8 +703,10 @@ impl R<'_> {
         let mut col_segs: Vec<AnyElement> = vec![];
         for c in 0..n {
             let on = bar_sel == Some(CellSelKind::Cols) && range.is_some_and(|g| (g.left..=g.right).contains(&c));
+            let gname = SharedString::from(format!("tcol-g-{}", key(0, c)));
             let mut seg = div()
                 .id(("tcol", key(0, c)))
+                .group(gname.clone())
                 .relative()
                 .row_start(1)
                 .col_start(c as i16 + 2)
@@ -673,7 +724,14 @@ impl R<'_> {
                             cx.stop_propagation();
                             e.bar_down(id, true, c, ev.position, ev.modifiers.shift, window, cx);
                         }),
-                    );
+                    )
+                    .when(moving.is_none(), |d| d.child(grip(true, on, gname, ("tcol-grip", key(6, c))).on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |e, ev: &MouseDownEvent, window, cx| {
+                            cx.stop_propagation();
+                            e.grip_down(id, true, c, ev.position, window, cx);
+                        }),
+                    )));
                 let ks: &[usize] = if c + 1 == n { &[c, c + 1] } else { &[c] };
                 for &k in ks {
                     let bx = if k == c { 0. } else { widths[c] };
@@ -700,7 +758,8 @@ impl R<'_> {
         // Row bar.
         for r in 0..nrows {
             let on = bar_sel == Some(CellSelKind::Rows) && range.is_some_and(|g| (g.top..=g.bottom).contains(&r));
-            let mut seg = div().id(("trow", key(2, r))).relative().col_start(1).row_start(r as i16 + 2).child(geo(false, r));
+            let gname = SharedString::from(format!("trow-g-{}", key(2, r)));
+            let mut seg = div().id(("trow", key(2, r))).group(gname.clone()).relative().col_start(1).row_start(r as i16 + 2).child(geo(false, r));
             if active {
                 seg = seg
                     .when(r == 0, |d| d.rounded_tl(px(4.)))
@@ -713,7 +772,14 @@ impl R<'_> {
                             cx.stop_propagation();
                             e.bar_down(id, false, r, ev.position, ev.modifiers.shift, window, cx);
                         }),
-                    );
+                    )
+                    .when(moving.is_none(), |d| d.child(grip(false, on, gname, ("trow-grip", key(7, r))).on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |e, ev: &MouseDownEvent, window, cx| {
+                            cx.stop_propagation();
+                            e.grip_down(id, false, r, ev.position, window, cx);
+                        }),
+                    )));
                 let ks: &[usize] = if r + 1 == nrows { &[r, r + 1] } else { &[r] };
                 for &k in ks {
                     let below = k > r;
@@ -738,7 +804,12 @@ impl R<'_> {
             }
             grid = grid.child(seg);
         }
-        grid = grid.children(head).children(col_segs);
+        // Under the lines being moved: the place they left, shaded, and their shadow where they are.
+        if let Some(Lift { cols, off, lo, hi, .. }) = lift {
+            let rect = |d: Pixels| if cols { div().absolute().top(px(BAR)).bottom_0().left(lo + d).w(hi - lo) } else { div().absolute().left(px(BAR)).w(px(total)).top(lo + d).h(hi - lo) };
+            grid = grid.child(rect(px(0.)).bg(Theme::fill_hover())).child(rect(off).bg(Theme::bg_body()).shadow(crate::design::shadow::toast()));
+        }
+        grid = grid.children(lifted).children(head).children(head_lifted).children(col_segs);
 
         // The blue line of a hovered column insert point.
         if let Some((_, true, k)) = insert {
@@ -832,7 +903,7 @@ impl R<'_> {
         // field is being typed in. An empty one only shows while the table is
         // selected or its caption edited, so it never outshines the table.
         let caption_text = t.caption.as_deref().unwrap_or_default();
-        let caption_active = !ed.read_only && (whole || caret_in || sel.is_some() || ed.caption_is_editing(id));
+        let caption_active = !ed.read_only && ed.tables.quiet_caption != Some(id) && (whole || caret_in || sel.is_some() || ed.caption_is_editing(id));
         let show_caption = root && (!caption_text.trim().is_empty() || caption_active);
         let caption_row = (show_caption && !self.ghost)
             .then(|| ed.caption_field(id))

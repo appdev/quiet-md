@@ -84,7 +84,7 @@ impl Session {
         let who = author(a);
         let page = flag(a, "page");
         let at = match arg(a, "at") { Some(r) => Some(blocks::resolve(&self.docs[i].doc, r)?), None => None };
-        if !page && at.is_none() { return Err(fail("usage", "a comment needs a block (DOC#REF) or --page").hint("refs come from `quiet outline DOC` or `quiet blocks DOC`")); }
+        if !page && at.is_none() { return Err(fail("usage", "a comment needs a block (DOC#REF) or --page").hint("refs come from `qingyu outline DOC` or `qingyu blocks DOC`")); }
         let quote = arg(a, "quote").map(str::to_string);
         let id = self.edit(i, |core| {
             if page { return Ok(core.add_page_comment(&who, text)) }
@@ -122,7 +122,7 @@ impl Session {
         let i = self.doc_arg(a)?;
         let id = need(a, "id")?.to_string();
         if !self.docs[i].doc.comments.iter().any(|t| t.id == id) {
-            return Err(fail("not_found", format!("no comment {id} in {}", self.docs[i].path)).hint("`quiet comments DOC --status all` lists them"));
+            return Err(fail("not_found", format!("no comment {id} in {}", self.docs[i].path)).hint("`qingyu comments DOC --status all` lists them"));
         }
         let who = author(a);
         let reply = arg(a, "reply").map(str::to_string);

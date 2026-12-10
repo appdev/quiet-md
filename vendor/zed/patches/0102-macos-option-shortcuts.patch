@@ -1,0 +1,16 @@
+Match Option shortcuts before an idle input method inserts a printable character. Keep composition and fallback text input working.
+
+diff --git a/crates/gpui_macos/src/window.rs b/crates/gpui_macos/src/window.rs
+index 9a0e5a62378cc22c1ebd03ae3ef69287db85af47..f406ca66f3bfe35063173ae3ad33791c57b9bacd 100644
+--- a/crates/gpui_macos/src/window.rs
++++ b/crates/gpui_macos/src/window.rs
+@@ -2937,6 +2937,9 @@ extern "C" fn handle_key_event(
+                     .as_ref()
+                     .is_some_and(|key_char| key_char.chars().all(|c| !c.is_control()))
+                 && !key_down_event.keystroke.modifiers.control
++                // quiet.md: let Option shortcuts match before an idle IME inserts text.
++                // Unbound Option keys still fall through to the input context below.
++                && !key_down_event.keystroke.modifiers.alt
+                 && !key_down_event.keystroke.modifiers.function
+                 && !key_down_event.keystroke.modifiers.platform
+                 && unsafe { is_ime_input_source_active() }

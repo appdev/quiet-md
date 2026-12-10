@@ -20,6 +20,8 @@ mod changelog;
 mod guides;
 mod clipboard;
 mod cloud;
+#[cfg(any(not(target_family = "wasm"), feature = "web-library"))]
+mod qingyu;
 #[cfg(feature = "devtools")]
 mod devtools;
 /// Without the `devtools` feature (release builds) nothing reads FDL_SCRIPT;
@@ -47,12 +49,14 @@ mod design;
 mod disk_watch;
 mod disk_poll;
 mod docinfo;
+mod docshare;
 mod copy_path;
 mod docmenu;
 mod editor;
 mod highlight;
 mod history;
 mod folder_page;
+mod folder_table;
 mod masonry;
 mod html;
 mod input;
@@ -110,10 +114,6 @@ mod font_classes;
 mod font_downloads;
 #[cfg(target_os = "ios")]
 mod url_session;
-#[cfg(target_os = "ios")]
-mod ios_auth;
-#[cfg(target_os = "ios")]
-mod ios_apple;
 #[cfg(target_os = "android")]
 mod android;
 mod gallery;
@@ -133,7 +133,15 @@ mod entries;
 mod tree_writes;
 mod ui;
 mod update;
+#[cfg(not(target_family = "wasm"))]
 mod usage;
+#[cfg(target_family = "wasm")]
+mod usage {
+    pub fn opened() {}
+    pub fn forget() {}
+    pub fn quitting() {}
+    pub fn init(_: &mut gpui::App) {}
+}
 #[cfg(target_family = "wasm")]
 mod web;
 #[cfg(target_family = "wasm")]
@@ -189,7 +197,7 @@ pub(crate) fn main_window_options(scripted: bool, at: Option<Bounds<Pixels>>, cx
         app_id: Some(crate::APP_ID.into()),
         window_decorations: if cfg!(target_os = "linux") { Some(WindowDecorations::Client) } else { None },
         titlebar: Some(TitlebarOptions {
-            title: Some("Quiet".into()),
+            title: Some(crate::settings::app_name().into()),
             appears_transparent: cfg!(any(target_os = "macos", target_os = "windows")),
             traffic_light_position: Some(crate::focus::lights_at()),
         }),
@@ -227,11 +235,11 @@ pub(crate) fn open_main_window_for_files(scripted: bool, cx: &mut App) {
 
 /// Everything that needs the library, then the main window.
 /// `opening` hands over the top-level folders: the desktop's waits for its thread.
-fn start(existed: bool, scripted: bool, opening: impl FnOnce() -> fdl_core::top_folders::TopFolders, incoming: local_files::Incoming, cx: &mut App) {
+fn start(existed: bool, scripted: bool, opening: impl FnOnce() -> (fdl_core::top_folders::TopFolders, Option<String>), incoming: local_files::Incoming, cx: &mut App) {
     changelog::startup(existed);
     shortcuts::init(cx);
     // No top-level folder is fatal: one that can't be opened shows as such in the sidebar.
-    let tops = opening();
+    let (tops, access_warning) = opening();
     cx.set_global(shared_store::SharedStore::with_top_folders(tops));
     let mut moved = vec![];
     cx.global::<shared_store::SharedStore>().each(|s| moved.extend(s.migrated.take()));
@@ -243,6 +251,19 @@ fn start(existed: bool, scripted: bool, opening: impl FnOnce() -> fdl_core::top_
     app::set_menus(cx);
     update::init(cx);
     cloud::init(cx);
+    #[cfg(not(target_family = "wasm"))]
+    cx.background_spawn(async {
+        use fdl_core::remote::cloud::local::Home;
+        if let Err(e) = Home::new().remove_native_configuration() { logging::write(&format!("legacy cloud settings: {e}")); }
+    }).detach();
+    // Update checks and other requests share the proxy from Network & Privacy.
+    #[cfg(not(any(target_family = "wasm", target_os = "ios")))]
+    {
+        fdl_core::remote::proxy::set_override(Some(settings::prefs().sync_proxy.clone()));
+        cx.background_spawn(async { fdl_core::remote::proxy::route() }).detach();
+    }
+    #[cfg(any(not(target_family = "wasm"), feature = "web-library"))]
+    qingyu::init(cx);
     usage::init(cx);
     devtools::before_windows();
     // Started to open Markdown files: they may all be outside the library, each in a window of its own (#523).
@@ -251,6 +272,10 @@ fn start(existed: bool, scripted: bool, opening: impl FnOnce() -> fdl_core::top_
     if let store::MigrationState::NeedsConsent(r) = store::Store::migration_state(&store::Store::active_dir()) && settings::migrate_ask_due()
         && let Some(ws) = cx.windows().into_iter().find_map(|w| w.downcast::<app::Workspace>()) {
         let _ = ws.update(cx, |w, _, cx| { w.confirm = Some(app::Confirm::Migrate(r)); cx.notify(); });
+    }
+    if let Some(warn) = access_warning
+        && let Some(ws) = cx.windows().into_iter().find_map(|w| w.downcast::<app::Workspace>()) {
+        let _ = ws.update(cx, |w, _, cx| w.show_toast_kind(ui::ToastKind::Error, &warn, cx));
     }
     incoming.deliver(cx);
     local_folders::follow_folder_list(cx);
@@ -281,6 +306,20 @@ pub(crate) fn init_app(cx: &mut App) {
     cx.observe_global::<font_downloads::Changed>(settings::font_changed).detach();
 }
 
+#[cfg(target_os = "ios")]
+fn ios_device_model() -> Option<String> {
+    use objc2::{msg_send, runtime::{AnyClass, AnyObject}};
+    use objc2_foundation::NSString;
+    unsafe {
+        let cls = AnyClass::get(c"UIDevice")?;
+        let d: *mut AnyObject = msg_send![cls, currentDevice];
+        if d.is_null() { return None }
+        let m: *mut AnyObject = msg_send![d, model];
+        let s = m.cast::<NSString>().as_ref()?.to_string();
+        (!s.trim().is_empty()).then(|| s.trim().to_string())
+    }
+}
+
 #[cfg(target_family = "wasm")]
 fn main() { web::main() }
 
@@ -309,7 +348,7 @@ fn main() {
     store::set_ubiquity_probe(import_sources::ubiquitous);
     // Other devices' conflict notes name this one "iPhone" / "iPad", not "iOS 15df".
     #[cfg(target_os = "ios")]
-    if let Some(m) = ios_auth::device_model() { store::set_device_name(&m) }
+    if let Some(m) = ios_device_model() { store::set_device_name(&m) }
     let root = store::Store::legacy_dir();
     let fixed = std::env::var_os("QUIET_MD_HOME").is_some();
     logging::write(&format!("library {}", root.display()));
@@ -323,19 +362,32 @@ fn main() {
     // opening the top-level folders (the guides come in the current format,
     // so a new library has nothing to upgrade) run beside GPUI's own
     // start-up, which takes longer; `start` waits for them.
-    // iOS holds only the account's cloud folders (`cloud::sync_first`): no library of its own, no guides.
-    let local = !cloud::sync_first() || fixed;
-    let seed = local && (fixed || !existed) && (!scripted || selftest::active());
-    let first = local && !existed && !scripted && !fixed;
-    let chinese = seed && settings::prefs().lang() == settings::Lang::Zh;
+    let seed = (fixed || !existed) && (!scripted || selftest::active());
+    let first = !existed && !scripted && !fixed;
+    let guide_language = guides::language(settings::prefs().lang());
     let opening = std::thread::spawn(move || {
-        if seed && let Err(err) = guides::initialize(&root, chinese) {
+        let mut access_warning: Option<String> = None;
+        let root_ok = if !scripted {
+            match fdl_core::remote::qingyu::probe_startup_access(&root) {
+                Ok(()) => true,
+                Err(err) => {
+                    logging::write(&format!("library access probe failed: {err}"));
+                    if access_warning.is_none() {
+                        access_warning = Some(err);
+                    }
+                    false
+                }
+            }
+        } else {
+            true
+        };
+        if seed && root_ok && let Err(err) = guides::initialize(&root, guide_language) {
             logging::fatal(&format!("无法初始化文档库 / Could not set up the library at {}", root.display()), &err);
         }
-        let mut tops = fdl_core::top_folders::TopFolders::load();
+        let mut tops = if local_folders::single_workspace() { fdl_core::top_folders::TopFolders::load_workspace() } else { fdl_core::top_folders::TopFolders::load() };
         // First launch's library is a top-level folder even beside a list older builds left.
-        if first { let _ = tops.add(&root); }
-        tops
+        if first && root_ok { let _ = tops.add(&root); }
+        (tops, access_warning)
     });
     let app = platform_application().with_assets(assets::Assets);
     let urls = incoming.clone();

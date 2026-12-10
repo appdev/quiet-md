@@ -187,9 +187,10 @@ pub const SLASH_ITEMS: &[SlashItem] = &[
     SlashItem { kind: SlashKind::Countdown, label: "倒计时", icon: "timer", color: ORANGE, group: 3, keywords: &["倒计时", "djs", "timer", "daojishi", "countdown"] },
 ];
 
-/// What a Markdown file can hold: blocks Markdown writes back as they are.
+/// What a Markdown file can hold: blocks Markdown writes back as they are
+/// (an inline equation is `$…$` there, in a paragraph and a table cell alike).
 pub fn markdown_ok(kind: SlashKind) -> bool {
-    !matches!(kind, SlashKind::File | SlashKind::Grid | SlashKind::Callout | SlashKind::Formula | SlashKind::Button | SlashKind::Reminder | SlashKind::Countdown | SlashKind::Board | SlashKind::DataTable)
+    !matches!(kind, SlashKind::File | SlashKind::Grid | SlashKind::Callout | SlashKind::Button | SlashKind::Reminder | SlashKind::Countdown | SlashKind::Board | SlashKind::DataTable)
 }
 
 /// Whether a basic-group item shows in the icon grid. 文本 shows only where
@@ -352,7 +353,7 @@ pub fn justify_offered(core: &Core, id: BlockId) -> bool {
 }
 
 pub fn code_block(lang: &str) -> BlockKind {
-    BlockKind::Code { lang: lang.to_string(), caption: None, wrap: false, show_code: false }
+    BlockKind::Code { lang: lang.to_string(), caption: None, wrap: false, show_code: false, raw: false }
 }
 
 pub fn callout(emoji: Option<&str>) -> BlockKind {

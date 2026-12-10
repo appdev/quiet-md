@@ -12,6 +12,7 @@ fn main() {
     let web = std::env::var("CARGO_CFG_TARGET_FAMILY").is_ok_and(|f| f.split(',').any(|f| f == "wasm"));
     embed("../../shared-mock/library", "guides.rs", web);
     embed("../../shared-mock/library-zh", "guides_zh.rs", web);
+    embed("../../shared-mock/library-zh-tw", "guides_zh_tw.rs", web);
 }
 
 fn embed(source: &str, output: &str, web: bool) {

@@ -747,6 +747,7 @@ pub(crate) enum BackgroundTag {
     LinearGradient = 1,
     PatternSlash = 2,
     Checkerboard = 3,
+    BackdropBlur = 4,
 }
 
 /// A color space for color interpolation.
@@ -805,6 +806,7 @@ impl std::fmt::Debug for Background {
                 "Checkerboard({:?}, {})",
                 self.solid, self.gradient_angle_or_pattern_height
             ),
+            BackgroundTag::BackdropBlur => write!(f, "BackdropBlur"),
         }
     }
 }
@@ -908,6 +910,20 @@ impl LinearColorStop {
 }
 
 impl Background {
+    /// Blur and tint previously painted content. The top `solid` of the height (0 to 1) is
+    /// fully frosted; below it the blur and the tint ease out together to the crisp scene.
+    pub fn backdrop_blur(tint: Hsla, solid: f32) -> Self {
+        Self {
+            tag: BackgroundTag::BackdropBlur,
+            solid: white(),
+            colors: [linear_color_stop(tint, 0.), linear_color_stop(Hsla::default(), solid.clamp(0., 0.98))],
+            ..Self::default()
+        }
+    }
+
+    /// Whether this background needs the renderer to sample earlier paint.
+    pub fn is_backdrop_blur(&self) -> bool { self.tag == BackgroundTag::BackdropBlur }
+
     /// Returns the solid color if this is a solid background, None otherwise.
     pub fn as_solid(&self) -> Option<Hsla> {
         if self.tag == BackgroundTag::Solid {
@@ -929,10 +945,10 @@ impl Background {
     pub fn opacity(&self, factor: f32) -> Self {
         let mut background = *self;
         background.solid = background.solid.opacity(factor);
-        background.colors = [
-            self.colors[0].opacity(factor),
-            self.colors[1].opacity(factor),
-        ];
+        // The backdrop shader uses solid.a for the opacity of the whole effect.
+        if !self.is_backdrop_blur() {
+            background.colors = [self.colors[0].opacity(factor), self.colors[1].opacity(factor)];
+        }
         background
     }
 
@@ -943,6 +959,7 @@ impl Background {
             BackgroundTag::LinearGradient => self.colors.iter().all(|c| c.color.is_transparent()),
             BackgroundTag::PatternSlash => self.solid.is_transparent(),
             BackgroundTag::Checkerboard => self.solid.is_transparent(),
+            BackgroundTag::BackdropBlur => self.solid.is_transparent(),
         }
     }
 }

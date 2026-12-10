@@ -1,0 +1,18 @@
+<title cover=".assets/guides/covers/landscape-2.jpg" cover-y="0.45">圖片、附件與封面</title>
+<p>有時候，一張圖勝過一大段文字。你可以在筆記里放入截圖、文檔和其他文件，再給常用頁面配上圖標和封面，一眼就能認出來。</p>
+<h1>圖片</h1><h2>添加圖片</h2><ol><li>在斜槓菜單中選擇“圖片”，然後選擇文件。</li><li>從訪達把圖片拖進文檔。</li><li>按 <code>⌘ V</code> 粘貼剪貼板里的圖片。在 macOS 上，按 <code>⌘ ⌃ ⇧ 4</code> 可以把框選的區域截圖到剪貼板。</li></ol><p>支持 JPG、PNG、GIF、WebP 和 BMP 格式，每張圖片不超過 20 MB。圖片會複製一份到文檔文件夾里，所以移動原文件也不會影響筆記。</p>
+<img src=".assets/guides/sample-photo.jpg" width="690" caption="圖片下方可以加一行描述" align="center"/>
+<h2>調整大小與對齊</h2><p>點擊圖片將它選中，拖動四角的手柄即可等比縮放。通過工具欄可以把圖片左對齊、居中或右對齊。</p>
+<h2>裁剪</h2><p>點擊“裁剪”，調整裁剪框，然後點擊“保存裁剪”或在框內雙擊。裁剪不會改動原始文件，之後隨時可以重置圖片。</p><img src=".assets/guides/sample-photo.jpg" width="690" crop="0.25,0.1,0.75,0.9" caption="同一張圖片的中間部分，裁剪後原圖保持不變" align="center"/>
+<h2>描述</h2><p>點擊“添加描述”，可以寫上圖片來源、日期或一句簡短說明。導出時描述會一並保留。</p>
+<h2>圖片查看器</h2><p>再次點擊已選中的圖片，即可打開查看器。</p><table><colgroup><col width="300"/><col width="390"/></colgroup><tbody><tr><td><p>放大 / 縮小</p></td><td><p><code>⌘ +</code> / <code>⌘ -</code>，或 <code>↑</code> / <code>↓</code></p></td></tr><tr><td><p>適應頁面 / 原始尺寸</p></td><td><p><code>⌘ 0</code> / <code>⌘ 1</code></p></td></tr><tr><td><p>上一張 / 下一張</p></td><td><p><code>←</code> / <code>→</code></p></td></tr><tr><td><p>旋轉 / 關閉</p></td><td><p><code>R</code> / <code>Esc</code></p></td></tr></tbody></table>
+<h2>網絡圖片</h2><p>從網頁粘貼來的內容，可能通過網址引用圖片。在 設置 › 網絡與隱私 中可以打開“自動下載網絡圖片”。關閉時，網絡圖片先顯示為佔位，等你點擊後才加載。</p>
+<h1>附件與視頻</h1><p>在斜槓菜單中選擇“視頻或文件”，或者直接把文件拖進文檔。PDF、Office 文檔、音頻、視頻和壓縮包都會複製一份到文檔文件夾里。</p>
+<h2>附件的三種展示方式</h2><h3>卡片視圖</h3><p>以緊湊的卡片顯示文件的圖標、名稱和大小。</p><figure view-type="Card"><source path=".assets/guides/qingyu-shortcuts-zh-tw.pdf" name="qingyu-shortcuts-zh-tw.pdf"/></figure>
+<h3>預覽視圖</h3><p>直接在筆記里展示支持的內容：PDF、Office 文檔、圖片、文本和代碼。音頻文件可以顯示播放器。</p><figure view-type="Preview"><source path=".assets/guides/meeting-notes.md" name="meeting-notes.md"/></figure>
+<h3>文本視圖</h3><p>在句子中間提到某個文件，比如這份參考資料：<source path=".assets/guides/qingyu-shortcuts-zh-tw.pdf" name="qingyu-shortcuts-zh-tw.pdf"/>。</p>
+<h2>打開與另存</h2><ul><li>再次點擊已選中的文件，會用系統自帶的查看器打開它（Mac 上是“快速查看”）。點擊“全屏”按鈕效果相同。</li><li>點擊“下載”，可以把文件另存一份到文檔文件夾之外。</li><li>MP4、MOV 和 M4V 支持視頻預覽。其他格式可以保留為卡片，用外部應用打開。</li></ul>
+<h1>文檔圖標</h1><p>把指針移到標題上方，點擊“添加圖標”，即可選擇一個表情符號。點擊已有的圖標，可以搜索、按分類瀏覽、隨機挑選或移除。</p><p>這些指南使用的是默認圖標。在側欄中，帶有子文檔的文檔仍顯示自己的圖標，並多出一個展開箭頭。</p>
+<h1>封面</h1><p>封面是顯示在文檔標題上方的一條橫幅。這篇指南就有封面，其他大多數指南沒有。</p><h2>選擇封面</h2><p>把指針移到標題上方，點擊“添加封面”。可以從官方圖庫中挑選，也可以本地上傳自己的圖片。寬幅圖片效果最好，推薦尺寸約 2000 × 400 像素。</p>
+<grid><column width-ratio="0.5"><h3>官方圖庫</h3><p>瀏覽漸變、山巒等各種圖案，也可以點“隨機”讓它幫你挑一張。</p></column><column width-ratio="0.5"><h3>自己的圖片</h3><p>可以使用 Mac 里的照片、插畫或項目橫幅。</p></column></grid>
+<h2>調整封面</h2><p>把指針移到封面上，可以更換、調整位置或移除封面。調整位置時拖動圖片，選好要顯示的區域後點擊確認。</p><callout emoji="🎨" background-color="light-orange" border-color="orange"><p>封面會顯示在文件夾頁的文檔卡片上。不同的封面能幫你一眼認出熟悉的文檔。</p></callout><hr/><p>下一篇：<cite type="doc" href="../Markdown 文件/輕羽里的 Markdown.xml" file-type="docx">輕羽里的 Markdown</cite>。</p>

@@ -1,0 +1,51 @@
+<title>Welcome to QingYu</title>
+<p>QingYu is a quiet place for your notes. No account, no cloud workspace: every document is a file on your Mac. Jot down a thought, or work through something complex with headings, lists, tables, code and images.</p>
+<p>These guides will help you find your way around in about ten minutes. They were written in QingYu, so every layout you see is something you can make yourself. <b>Feel free to edit them.</b> They are working examples, not a read-only manual.</p>
+<callout emoji="💡" background-color="light-blue" border-color="blue"><p>The best way to learn is to try things as you read. For a blank space to experiment, press <code>⌘ N</code> to make a new document.</p></callout>
+<h1>A look around</h1>
+<img src=".assets/guides/home.jpg" caption="A folder: your documents at a glance" align="center"/>
+<p>The window has two main areas.</p>
+<ol><li><b>The sidebar</b> contains Pinned, your folders, and Settings. Folder rows show their document counts. Press <code>⌘ ⌥ B</code> to hide or show the sidebar.</li><li><b>The document</b> is the white writing surface. On desktop, its header shows the title above the folder name. Click the back arrow to open that folder. More, Search and New are on the right.</li></ol>
+<p>Documents with headings also have an <b>outline</b> near the top left of the page. Click a heading to jump to it; the current section is highlighted as you scroll.</p>
+<h1>Your first five minutes</h1>
+<p>Work through this list. Click a checkbox to mark an item complete, or place the cursor on it and press <code>⌘ Enter</code>.</p>
+<checkbox done="true">Open this guide</checkbox>
+<checkbox done="false">Press <code>⌘ N</code> to create a document and give it a title</checkbox>
+<checkbox done="false">Type <code>/</code> on an empty line and insert a task</checkbox>
+<checkbox done="false">Select a few words and use the floating toolbar to make them bold</checkbox>
+<checkbox done="false">Type <code>## </code> to turn a line into a level-two heading</checkbox>
+<checkbox done="false">Press <code>⌘ J</code>, search for “Tables”, and open <cite type="doc" href="Documents/Tables, columns, code and equations.xml" file-type="docx">Tables, columns, code and equations</cite></checkbox>
+<checkbox done="false">Right-click a document in the sidebar and pin it</checkbox>
+<p>Your changes save automatically after a short pause. If a save fails, the header shows an error so you can deal with it before leaving the document.</p>
+<h1>Three ways to write</h1>
+<grid><column width-ratio="0.3333"><h3>Slash commands</h3><p>Type <code>/</code> on an empty line to insert a block. Keep typing to filter: try <code>/table</code> or <code>/code</code>.</p></column><column width-ratio="0.3333"><h3>Markdown</h3><p>Type <code># </code> for a heading or <code>- </code> for a list. Wrapping words in <code>**bold**</code> applies <b>bold</b> as you finish typing.</p></column><column width-ratio="0.3334"><h3>Keyboard shortcuts</h3><p>Use <code>⌘ B</code> for bold and <code>⌘ ⌥ 1</code> for a heading. Press <code>⌘ /</code> to see the available shortcuts.</p></column></grid>
+<h1>Explore the guides</h1>
+<p>Read them in order, or jump straight to what you need. In the sidebar they are grouped in folders: Documents, Markdown files, Boards, Databases and Everyday use. Markdown files, Boards and Databases each hold a real file to try.</p>
+<table><colgroup><col width="300"/><col width="390"/></colgroup><thead><tr><th><p>Guide</p></th><th><p>What you will learn</p></th></tr></thead><tbody>
+<tr><td><p><cite type="doc" href="Documents/Writing： text, lists and callouts.xml" file-type="docx">Writing: text, lists and callouts</cite></p></td><td><p>Headings, text styles, colors, links, lists, tasks, quotes, callouts, reminders and buttons</p></td></tr>
+<tr><td><p><cite type="doc" href="Documents/Tables, columns, code and equations.xml" file-type="docx">Tables, columns, code and equations</cite></p></td><td><p>Tables and their captions, columns, code blocks, Mermaid diagrams and LaTeX equations</p></td></tr>
+<tr><td><p><cite type="doc" href="Documents/Images, files and covers.xml" file-type="docx">Images, files and covers</cite></p></td><td><p>Images, cropping, attachments, document icons and covers</p></td></tr>
+<tr><td><p><cite type="doc" href="Markdown files/Markdown in QingYu.xml" file-type="docx">Markdown in QingYu</cite></p></td><td><p>Markdown files edited where they are, sharing a vault with Obsidian, Markdown shortcuts, export and converting a document</p></td></tr>
+<tr><td><p><cite type="doc" href="Boards/Boards： diagrams and sketches.xml" file-type="docx">Boards: diagrams and sketches</cite></p></td><td><p>Shapes, connected arrows, sticky notes and sketches on a board</p></td></tr>
+<tr><td><p><cite type="doc" href="Databases/Databases： records, fields and filters.xml" file-type="docx">Databases: records, fields and filters</cite></p></td><td><p>Records with typed fields, filters, sorts and groups</p></td></tr>
+<tr><td><p><cite type="doc" href="Everyday use/Organize and find your notes.xml" file-type="docx">Organize and find your notes</cite></p></td><td><p>Folders, sorting, pins, backlinks, back and forward, search, reading mode, focused writing and trash</p></td></tr>
+<tr><td><p><cite type="doc" href="Everyday use/Import, export and back up.xml" file-type="docx">Import, export and back up</cite></p></td><td><p>Importing (from other apps too), exporting, printing, backups and moving your documents</p></td></tr>
+<tr><td><p><cite type="doc" href="Everyday use/Make it yours： themes and shortcuts.xml" file-type="docx">Make it yours: themes and shortcuts</cite></p></td><td><p>Themes, custom CSS, shortcuts, quick notes, Vim mode, software updates and interface language</p></td></tr>
+</tbody></table>
+<p>A new version of QingYu may come with updated guides. Click Import the latest guide in Settings › About to get them in a new folder; these guides and your documents stay as they are.</p>
+<h1>Shortcuts worth remembering</h1>
+<table><colgroup><col width="210"/><col width="480"/></colgroup><tbody>
+<tr><td><p><code>⌘ N</code> / <code>⌘ J</code></p></td><td><p>Create a document / Search your documents</p></td></tr>
+<tr><td><p><code>/</code> / <code>⌘ F</code></p></td><td><p>Insert a block / Find in the current document</p></td></tr>
+<tr><td><p><code>⌘ B</code> / <code>⌘ I</code> / <code>⌘ U</code></p></td><td><p>Bold / Italic / Underline</p></td></tr>
+<tr><td><p><code>⌘ K</code></p></td><td><p>Add or edit a link</p></td></tr>
+<tr><td><p><code>Tab</code> / <code>⇧ Tab</code></p></td><td><p>Indent / Outdent</p></td></tr>
+<tr><td><p><code>⌘ Z</code> / <code>⌘ ⇧ Z</code></p></td><td><p>Undo / Redo</p></td></tr>
+<tr><td><p><code>⌘ [</code> / <code>⌘ ]</code></p></td><td><p>Back / Forward through the documents you opened</p></td></tr>
+<tr><td><p><code>⌘ ⌥ B</code> / <code>⌘ /</code></p></td><td><p>Toggle the sidebar / View shortcuts</p></td></tr>
+</tbody></table>
+<h1>Your notes belong to you</h1>
+<p>Your documents are stored in <code>~/Documents/Quiet Notes</code>. Each document is a file named after its title, and images and attachments are kept in the hidden <code>.assets</code> folder. Back up the whole folder with Time Machine or copy it to another Mac.</p>
+<blockquote><p>Writing and reading local notes do not require a network connection. Remote images can access the network when loaded; you can control automatic downloading in Settings.</p></blockquote>
+<p>For backup and migration details, see <cite type="doc" href="Everyday use/Import, export and back up.xml" file-type="docx">Import, export and back up</cite>.</p>
+<hr/><p align="center">Ready to start? Open <cite type="doc" href="Documents/Writing： text, lists and callouts.xml" file-type="docx">Writing: text, lists and callouts</cite>.</p>

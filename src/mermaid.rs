@@ -235,6 +235,7 @@ struct State {
     /// The key each block is drawing now: typing asks again per keystroke,
     /// a newer source only starts once the one in flight is back.
     drawing: FxHashMap<u64, u64>,
+    waiters: FxHashMap<u64, Vec<futures::channel::oneshot::Sender<()>>>,
 }
 
 thread_local! {
@@ -244,6 +245,18 @@ static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::
 
 /// Changes whenever a drawing finishes: rows with diagrams measure again.
 pub fn generation() -> u64 { GENERATION.load(std::sync::atomic::Ordering::Relaxed) }
+
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+pub fn wake_when_ready(block: u64, waiter: futures::channel::oneshot::Sender<()>) {
+    STATE.with(|s| {
+        let mut s = s.borrow_mut();
+        if s.drawing.contains_key(&block) {
+            let waiters = s.waiters.entry(block).or_default();
+            waiters.retain(|waiter| !waiter.is_canceled());
+            waiters.push(waiter);
+        }
+    });
+}
 
 impl State {
     fn insert(&mut self, key: u64, d: Done) {
@@ -261,7 +274,7 @@ impl State {
 /// What block `block` (its id) shows for `source` in the current theme and
 /// a text column `width` points wide; starts drawing it in the background
 /// when nothing is known yet.
-pub fn look(block: u64, source: &str, width: f32, cx: &mut App) -> Look {
+pub fn look(block: u64, source: &str, width: f32, draw_if_missing: bool, cx: &mut App) -> Look {
     let style = style();
     let frame = Frame::new(width);
     let key = key(source, &style, frame);
@@ -278,7 +291,7 @@ pub fn look(block: u64, source: &str, width: f32, cx: &mut App) -> Look {
             None => {}
         }
         // One drawing per block at a time; the row asks again when it lands.
-        if s.drawing.contains_key(&block) {
+        if !draw_if_missing || s.drawing.contains_key(&block) {
             return Err(Look::Pending(last));
         }
         s.drawing.insert(block, key);
@@ -308,6 +321,7 @@ pub fn look(block: u64, source: &str, width: f32, cx: &mut App) -> Look {
                         s.last.insert(block, d.clone());
                     }
                     s.insert(key, done);
+                    drop(s.waiters.remove(&block));
                 });
                 GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 cx.update(|cx| cx.refresh_windows());

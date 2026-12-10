@@ -272,10 +272,25 @@ pub fn cf_html_page(s: &str) -> String {
     s[at..].to_string()
 }
 
+/// The `SourceURL:` line of a CF_HTML header: the page the HTML was copied from.
+pub fn cf_html_source(s: &str) -> Option<String> {
+    if !s.starts_with("Version:") { return None }
+    let head = &s[..s.find('<').unwrap_or(s.len())];
+    head.lines().find_map(|l| l.strip_prefix("SourceURL:")).map(|u| u.trim().to_string()).filter(|u| !u.is_empty())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::paste::html_to_blocks;
+
+    #[test]
+    fn cf_html_names_its_page() {
+        let h = "Version:0.9\r\nStartHTML:0000000105\r\nEndHTML:0000000200\r\nSourceURL:https://www.gndown.com/14712.html\r\n<html><body><!--StartFragment--><img src=\"a.png\"><!--EndFragment--></body></html>";
+        assert_eq!(cf_html_source(h).as_deref(), Some("https://www.gndown.com/14712.html"));
+        assert_eq!(cf_html_source("<html></html>"), None);
+        assert_eq!(cf_html_source("Version:0.9\r\nStartHTML:1\r\n<p>SourceURL:x</p>"), None);
+    }
 
     fn xml(blocks: Vec<Block>) -> String {
         crate::docxml::serialize(&Document { blocks, ..Default::default() })

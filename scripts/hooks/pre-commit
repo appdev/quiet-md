@@ -1,4 +1,4 @@
 #!/bin/sh
 # Opt-in: git config core.hooksPath scripts/hooks
-# Runs the full check before every commit; skip once with git commit --no-verify.
+# Runs the push check (scripts/check.sh: what changed since origin/main) before every commit; skip once with git commit --no-verify.
 exec "$(git rev-parse --show-toplevel)/scripts/check.sh"

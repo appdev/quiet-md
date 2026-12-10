@@ -5,7 +5,7 @@
 //!   dclick x y | rclick x y | drag x1 y1 x2 y2 | shot <name> | burst <name> n |
 //!   nav back | nav forward (a mouse's back / forward side button) |
 //!   mods shift|cmd|alt|ctrl… (held for the mouse steps after it; `mods none` lets go) |
-//!   mark <text> (IME composition) | commit <text> | nkey <letter> (a real
+//!   mark <text> (IME composition) | commit <text> | nkey <keystroke> (a native
 //!   key press through AppKit, so the active input method sees it) |
 //!   activate (make the window key; takes focus) | quit |
 //!   pick <path>[|<path>...] (answers the next file dialog instead of showing it)
@@ -19,6 +19,7 @@
 //!   windows <n> (that many windows are open; else the run ends with exit code 3) |
 //!   caret (logs `caret <y> of <height> at <top>`: the caret line's middle on the page, the page's top in the window) |
 //!   sel [label] (logs the caret's unit, offset, x/y on the page, goal column and the text after it) |
+//!   selection <file> (write the editor's selected text to a file) |
 //!   showing <title> (the document or folder page in front has that title; else the run ends with exit code 3) |
 //!   frame (logs `frame <w> <h> sidebar <open> <width>`: the window's size and its sidebar) |
 //!   url <quietmd://…> | url @<file> (a link handed over as `quiet open` hands one, or the one in that file; logs the block selected after it) |
@@ -140,19 +141,25 @@ pub fn parked(mut options: WindowOptions, cx: &App) -> WindowOptions {
 }
 
 /// Move a scripted window off screen where it still renders (unless `FDL_NOPARK`).
-async fn park(ns_view: usize, cx: &mut AsyncApp) {
-    let _ = ns_view;
+async fn park(handle: AnyWindowHandle, cx: &mut AsyncApp) {
+    let _ = handle;
     cx.background_executor().timer(Duration::from_millis(800)).await;
     #[cfg(target_os = "macos")]
     if std::env::var_os("FDL_NOPARK").is_none() {
+        // The window can close during any wait. Get its native view again before using it.
+        let view = |cx: &mut AsyncApp| handle.update(cx, |_, window, _| ns_view_of(window)).ok().flatten();
+        let Some(ns_view) = view(cx) else { return };
         // Opened parked already (`parked`): kept where it is when it renders there. Moving it
         // again had AppKit pull it onto the screen's edge, over the user's windows, for a moment.
         native::float(ns_view);
         cx.background_executor().timer(Duration::from_millis(250)).await;
+        let Some(ns_view) = view(cx) else { return };
         if native::is_visible(ns_view) && native::off_screen(ns_view) { return }
         for origin in native::park_candidates(ns_view) {
+            let Some(ns_view) = view(cx) else { return };
             native::place(ns_view, origin);
             cx.background_executor().timer(Duration::from_millis(250)).await;
+            let Some(ns_view) = view(cx) else { return };
             if native::is_visible(ns_view) { return }
         }
         eprintln!("devtools: no visible off-screen spot; window may stop rendering");
@@ -171,8 +178,9 @@ pub fn opened(window: &mut Window, cx: &mut App) {
     let Some(ns_view) = ns_view_of(window) else { return };
     #[cfg(not(target_os = "macos"))]
     let ns_view = 0usize;
-    WINDOWS.with(|w| w.borrow_mut().push((window.window_handle(), ns_view)));
-    cx.spawn(async move |cx| park(ns_view, cx).await).detach();
+    let handle = window.window_handle();
+    WINDOWS.with(|w| w.borrow_mut().push((handle, ns_view)));
+    cx.spawn(async move |cx| park(handle, cx).await).detach();
 }
 
 /// The windows a script can play in, those closed since left out: the main one first.
@@ -183,6 +191,14 @@ fn script_windows(main: (AnyWindowHandle, usize), cx: &mut AsyncApp) -> Vec<(Any
         std::iter::once(main).chain(w.borrow().iter().copied().filter(|(h, _)| *h != main.0)).collect()
     })
 }
+
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+thread_local! {
+    static PICTURE_PARITY_WIDTH: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+pub(crate) fn picture_parity_width() -> bool { PICTURE_PARITY_WIDTH.with(|width| width.get()) }
 
 pub fn start(window: &mut Window, cx: &mut App) {
     let Ok(path) = std::env::var("FDL_SCRIPT") else { return };
@@ -202,13 +218,13 @@ pub fn start(window: &mut Window, cx: &mut App) {
     CURRENT.with(|c| c.set(Some((handle, ns_view))));
     MAIN.with(|c| c.set(Some((handle, ns_view))));
     if RUNNING.swap(true, std::sync::atomic::Ordering::Relaxed) {
-        cx.spawn(async move |cx| park(ns_view, cx).await).detach();
+        cx.spawn(async move |cx| park(handle, cx).await).detach();
         return;
     }
     cx.spawn(async move |cx| {
         // `FDL_RECORD_START=<file.mp4>`: recording from the window's first frame, before the script starts.
         let mut recording: Option<std::rc::Rc<std::cell::Cell<bool>>> = std::env::var("FDL_RECORD_START").ok().map(|f| start_recording(handle, &f, cx));
-        park(ns_view, cx).await;
+        park(handle, cx).await;
         // Only leading whitespace is insignificant: `type ab ` types a trailing space.
         for line in script.lines().map(str::trim_start).filter(|l| !l.trim().is_empty() && !l.starts_with('#')) {
             let Some((handle, ns_view)) = CURRENT.with(|c| c.get()) else { break };
@@ -218,6 +234,61 @@ pub fn start(window: &mut Window, cx: &mut App) {
             // middle, looked up in a fresh frame. Not there: stop rather than click into nothing.
             let resolved;
             let (cmd, rest) = match cmd {
+                #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+                "picturewidth" => {
+                    PICTURE_PARITY_WIDTH.with(|width| width.set(true));
+                    let _ = handle.update(cx, |_, window, _| window.refresh());
+                    continue;
+                }
+                #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+                "notepicture" => {
+                    use crate::docshare::picture::{CardSize, EXPORT_SCALE, render_open_note};
+                    let mut args = rest.split_whitespace();
+                    let mode = args.next().expect("notepicture light|dark name [unmarked]");
+                    let name = args.next().expect("notepicture output name");
+                    let mark = args.next() != Some("unmarked");
+                    let dir = std::env::var("FDL_SHOTS").expect("note picture output directory");
+                    let (editor, mut window_cx, width, scale) = handle.update(cx, |root, window, cx| {
+                        if picture_parity_width() {
+                            window.blur(cx);
+                            capture(window, cx, &format!("{dir}/editor.png")).expect("editor picture");
+                        }
+                        let ws = root.downcast::<crate::app::Workspace>().expect("workspace");
+                        let editor = ws.read(cx).editor.clone().expect("open note");
+                        let width = editor.read(cx).content_width();
+                        (editor, window.to_async(cx), width, window.scale_factor())
+                    }).unwrap();
+                    let _ = handle.update(cx, |_, _, cx| {
+                        let ed = editor.read(cx);
+                        if let Some(block) = ed.core.doc.blocks.first()
+                            && let Some(bounds) = ed.block_bounds.borrow().get(&block.id) {
+                            eprintln!("devtools: picture-body {} {} {} {}", f32::from(bounds.left()), f32::from(bounds.top()),
+                                f32::from(bounds.size.width), f32::from(bounds.size.height));
+                        }
+                    });
+                    let started = std::time::Instant::now();
+                    // Compare the same renderer at the screenshot's raster scale.
+                    let export_scale = if picture_parity_width() { scale } else { EXPORT_SCALE };
+                    let (image, preview, fades) = render_open_note(editor, mode == "dark", mark, export_scale, &mut window_cx).await.expect("note picture");
+                    let elapsed = started.elapsed().as_secs_f64() * 1000.;
+                    std::fs::write(format!("{dir}/{name}.png"), &image.bytes).unwrap();
+                    let dims = preview.size(0);
+                    eprintln!("devtools: note-picture editor={width} scale={export_scale} body={} preview={}x{} fades={fades} elapsed-ms={elapsed:.2}",
+                        CardSize::current().body_width(), dims.width.0, dims.height.0);
+                    flush_frames();
+                    continue;
+                }
+                #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+                "pictureprobe" => {
+                    let height: f32 = rest.trim().parse().expect("pictureprobe height");
+                    let mut window_cx = handle.update(cx, |_, window, cx| window.to_async(cx)).unwrap();
+                    let started = std::time::Instant::now();
+                    let png = crate::docshare::picture::probe(height, &mut window_cx).await.expect("GPUI picture probe");
+                    let dir = std::env::var("FDL_SHOTS").expect("pictureprobe output directory");
+                    std::fs::write(format!("{dir}/picture-{height}.png"), png).unwrap();
+                    eprintln!("devtools: pictureprobe {height}pt in {:?}", started.elapsed());
+                    continue;
+                }
                 "row" | "rrow" | "hoverrow" | "anchor" => {
                     let name = rest.trim();
                     let at = handle.update(cx, |root, window, cx| {
@@ -258,10 +329,10 @@ pub fn start(window: &mut Window, cx: &mut App) {
                     }
                     continue
                 }
-                // `downat` / `dragat` / `upat` / `moveat <name> [fx fy]`: press, drag, release or move
-                // at a point of a tracked control or sidebar row, `fx fy` of its width and height
+                // `downat` / `dragat` / `upat` / `moveat` / `clickat` / `rclickat <name> [fx fy]`: press,
+                // drag, release, move, click or right-click at a point of a tracked control or sidebar row, `fx fy` of its width and height
                 // from its top-left (default its middle). Not there: stop, as `anchor` does.
-                "downat" | "dragat" | "upat" | "moveat" => {
+                "downat" | "dragat" | "upat" | "moveat" | "clickat" | "rclickat" => {
                     let words: Vec<&str> = rest.split_whitespace().collect();
                     let frac = (words.len() >= 3).then(|| (words[words.len() - 2].parse::<f32>().ok(), words[words.len() - 1].parse::<f32>().ok())).and_then(|(x, y)| x.zip(y));
                     let name = if frac.is_some() { words[..words.len() - 2].join(" ") } else { words.join(" ") };
@@ -278,7 +349,7 @@ pub fn start(window: &mut Window, cx: &mut App) {
                         Ok((x, y)) => {
                             eprintln!("devtools: {cmd} {name:?} at {x} {y}");
                             resolved = format!("{x} {y}");
-                            (match cmd { "downat" => "down", "dragat" => "dragto", "upat" => "up", _ => "move" }, resolved.as_str())
+                            (match cmd { "downat" => "down", "dragat" => "dragto", "upat" => "up", "clickat" => "click", "rclickat" => "rclick", _ => "move" }, resolved.as_str())
                         }
                         Err(e) => { eprintln!("devtools: {cmd}: {e}"); std::process::exit(3); }
                     }
@@ -397,6 +468,19 @@ pub fn start(window: &mut Window, cx: &mut App) {
                     }).unwrap_or_default();
                     let path = format!("{}/{name}.pointers", std::env::var("FDL_SHOTS").unwrap_or_else(|_| "/tmp".into()));
                     match std::fs::write(&path, grid) { Ok(()) => eprintln!("devtools: saved {path}"), Err(e) => eprintln!("devtools: pointers failed: {e}") }
+                    continue
+                }
+                "selection" => {
+                    let selected = handle.update(cx, |root, _, cx| {
+                        let ws = root.downcast::<crate::app::Workspace>().ok()?;
+                        Some(ws.read(cx).editor.as_ref()?.read(cx).core.selected_text())
+                    }).ok().flatten();
+                    let result = selected.ok_or_else(|| std::io::Error::other("no document editor"))
+                        .and_then(|text| std::fs::write(rest.trim(), text));
+                    if let Err(e) = result {
+                        eprintln!("devtools: selection: {e}");
+                        std::process::exit(3);
+                    }
                     continue
                 }
                 "caret" => {
@@ -632,6 +716,16 @@ pub fn start(window: &mut Window, cx: &mut App) {
                         FILE_DRAG.lock().unwrap().take();
                         let p = p.clone();
                         handle.update(cx, |_, window, cx| b.update(cx, |me, cx| { me.pointer = at; crate::board::tools::image::drop_files(me, p, window, cx) })).unwrap();
+                        return;
+                    }
+                    // An open page (not a folder page) takes it as the editor's drop target does.
+                    let page = handle.update(cx, |ws, _, _| (!matches!(ws.view, crate::app::View::Default | crate::app::View::Folder)).then(|| ws.editor.clone()).flatten()).ok().flatten();
+                    if let (Some(ed), Some(p)) = (page, paths.as_ref()) {
+                        let p = p.clone();
+                        handle.update(cx, |_, window, cx| ed.update(cx, |e, cx| {
+                            e.file_drag_over(at, &p, true, cx);
+                            if drop { FILE_DRAG.lock().unwrap().take(); e.drop_file_paths(&p, window, cx); }
+                        })).unwrap();
                         return;
                     }
                     handle.update(cx, |ws, window, cx| match paths {
@@ -1094,32 +1188,45 @@ mod native {
         }
     }
 
-    /// Key down + up for a lowercase letter, delivered to the view's
-    /// `keyDown:` so it goes through `interpretKeyEvents:` and the input method.
-    pub fn key(ns_view: usize, letter: &str) {
+    /// Send a native key event to this test window without taking focus.
+    pub fn key(ns_view: usize, stroke: &str) {
         const CODES: &str = "asdfhgzxcv_bqweryt123465=97-80]ou[ip_lj'k;\\,/nm.";
-        let Some(code) = CODES.find(letter) else { return };
+        let Ok(key) = crate::shortcuts::parse_key(stroke) else { return };
+        let Some(code) = CODES.find(key.key.as_str()).filter(|_| key.key.len() == 1 && key.key != "_") else { return };
+        let m = key.modifiers;
+        // NSEventModifierFlags for Shift, Control, Option, Command and Fn.
+        let flags = (u64::from(m.shift) << 17) | (u64::from(m.control) << 18) | (u64::from(m.alt) << 19)
+            | (u64::from(m.platform) << 20) | (u64::from(m.function) << 23);
         unsafe {
             let view = ns_view as *mut Object;
             let win: *mut Object = msg_send![view, window];
             let number: isize = msg_send![win, windowNumber];
             let nil: *mut Object = std::ptr::null_mut();
-            let s: *mut Object = msg_send![class!(NSString), alloc];
-            let s: *mut Object = msg_send![s, initWithBytes: letter.as_ptr() length: letter.len() encoding: 4usize];
+            let ns_string = |text: &str| -> *mut Object {
+                let s: *mut Object = msg_send![class!(NSString), alloc];
+                let s: *mut Object = msg_send![s, initWithBytes: text.as_ptr() length: text.len() encoding: 4usize];
+                msg_send![s, autorelease]
+            };
+            let letter = ns_string(&key.key);
+            let characters = ns_string(key.key_char.as_deref().unwrap_or(&key.key));
             for (kind, sel) in [(10u64, true), (11u64, false)] {
                 let ev: *mut Object = msg_send![class!(NSEvent),
                     keyEventWithType: kind
                     location: CGPoint::new(0., 0.)
-                    modifierFlags: 0u64
+                    modifierFlags: flags
                     timestamp: 0f64
                     windowNumber: number
                     context: nil
-                    characters: s
-                    charactersIgnoringModifiers: s
+                    characters: characters
+                    charactersIgnoringModifiers: letter
                     isARepeat: false
                     keyCode: code as u16];
                 if sel {
-                    let _: () = msg_send![view, keyDown: ev];
+                    // Command shortcuts normally reach the view as key equivalents.
+                    let handled: objc::runtime::BOOL = if m.platform { msg_send![view, performKeyEquivalent: ev] } else { objc::runtime::NO };
+                    if handled == objc::runtime::NO {
+                        let _: () = msg_send![view, keyDown: ev];
+                    }
                 } else {
                     let _: () = msg_send![view, keyUp: ev];
                 }

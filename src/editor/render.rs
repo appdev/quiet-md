@@ -32,6 +32,16 @@ pub(super) struct R<'a> {
     /// Drawing the drag ghost: a static copy (no handle, selection or caret)
     /// laid out apart from the page.
     pub ghost: bool,
+    pub(super) picture_export: bool,
+}
+
+/// Resource work for a share card starts only where the raster can draw it.
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+pub(super) fn visible_picture_resource(load: impl FnOnce(&mut Window, &mut App) + 'static) -> impl IntoElement {
+    canvas(|_, _, _| {}, move |bounds, _, window, cx| {
+        let visible = bounds.intersect(&window.content_mask().bounds);
+        if visible.size.width > px(0.) && visible.size.height > px(0.) { load(window, cx); }
+    }).absolute().inset_0()
 }
 
 /// State computed once per frame and shared by every list item.
@@ -183,6 +193,9 @@ const TEXT_PLACEHOLDER: &str = "输入“/”快速插入内容";
 /// 打字机模式 holds the caret's line this far down the page (0.5: the middle).
 pub(super) const TYPEWRITER_LINE: f32 = 0.5;
 /// 段落聚焦: the other paragraphs' opacity, and how long a change of paragraph eases (s).
+/// A phone's title under its glass bar: the bar is 48 and its buttons 44, so the title's own leading
+/// is all the room it needs below them (20 left a band of blank page between).
+const PHONE_TITLE_GAP: f32 = 4.;
 const FOCUS_DIM: f32 = 0.3;
 const FOCUS_FADE: f32 = 0.15;
 
@@ -479,7 +492,7 @@ impl R<'_> {
             BlockKind::Board(bd) => self.board_block(b, bd, cx),
             BlockKind::DataTable(t) => self.datatable_block(b, t, cx),
             BlockKind::File(f) => self.file(b, f, env, cx),
-            BlockKind::Table(t) if self.ghost => self.ghost_table(b, t, env.width, cx),
+            BlockKind::Table(t) if self.ghost && !self.picture_export => self.ghost_table(b, t, env.width, cx),
             BlockKind::Table(t) => self.table(b, t, env.root, env.width, cx),
             BlockKind::Grid => self.grid(b, env, cx),
             BlockKind::Column { .. } => self.blocks(&b.children, env, cx).into_any_element(),
@@ -1128,27 +1141,69 @@ impl R<'_> {
         let id = b.id;
         // Shrunk to the text column (inside columns or cells it may still clip).
         let avail = (self.ed.content_width() - 2. * side - 2.).max(40.);
-        let (shown, note, code_too) = match crate::mermaid::look(id.0, &b.text.text, avail, cx) {
-            crate::mermaid::Look::Ready(d) => (Some(d), None, false),
+        let (shown, note, code_too, pending) = match crate::mermaid::look(id.0, &b.text.text, avail, !self.picture_export, cx) {
+            crate::mermaid::Look::Ready(d) => (Some(d), None, false, false),
             crate::mermaid::Look::Pending(d) => {
                 let note = d.is_none().then(|| crate::settings::tr("正在绘制图表…", "Drawing the diagram…").to_string());
-                (d, note, false)
+                (d, note, false, true)
             }
             // With no earlier diagram to keep, the code shows above the error.
             crate::mermaid::Look::Failed(m, d) => {
                 let m: Vec<&str> = m.lines().take(6).collect();
                 let code_too = d.is_none();
-                (d, Some(format!("{}{}", crate::settings::tr("图表有误：", "Diagram error: "), m.join("\n"))), code_too)
+                (d, Some(format!("{}{}", crate::settings::tr("图表有误：", "Diagram error: "), m.join("\n"))), code_too, false)
             }
         };
         let below = below || code_too;
+        // 放大查看 (#614): the viewer the images open in, to zoom and pan; in the
+        // diagram's top right on hover, as a picture's toolbar shows.
+        let g = SharedString::from(format!("code-{}", id.0));
+        let expand = shown.clone().map(|d| {
+            div()
+                .id(("diagram-expand", id.0))
+                .absolute()
+                .top(px(if below { 12. } else { top }))
+                .right(px(side))
+                .size(px(28.))
+                .rounded(px(6.))
+                .bg(Theme::bg_body())
+                .border_1()
+                .border_color(Theme::line_border())
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .opacity(0.)
+                .group_hover(g, |s| s.opacity(1.))
+                .hover(|s| s.bg(Theme::fill_hover()))
+                .tip_above(crate::settings::tr("放大查看", "View larger"), None)
+                .child(icon("maximize", 16., Theme::icon()))
+                .on_mouse_down(MouseButton::Left, cx.listener(move |e, _, window, cx| {
+                    cx.stop_propagation();
+                    e.open_diagram(id, d.clone(), window, cx);
+                }))
+        });
         let pic = shown.map(|d| {
             let k = (avail / d.size.0).min(1.);
-            div().w(px(d.size.0 * k)).h(px(d.size.1 * k)).max_w_full().child(img(d.source()).size_full().object_fit(ObjectFit::Contain))
+            let image = img(d.source()).size_full().object_fit(ObjectFit::Contain);
+            div().w(px(d.size.0 * k)).h(px(d.size.1 * k)).max_w_full()
+                .child(if self.picture_export { image.load_visible_only() } else { image })
         });
+        #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+        let loading = (self.picture_export && pending).then(|| {
+            let source = b.text.text.clone();
+            visible_picture_resource(move |window, cx| {
+                if matches!(crate::mermaid::look(id.0, &source, avail, true, cx), crate::mermaid::Look::Pending(_))
+                    && let Some(waiter) = window.watch_offscreen_resource()
+                { crate::mermaid::wake_when_ready(id.0, waiter); }
+            })
+        });
+        #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+        let _ = pending;
         Some((
             div()
                 .id(("code-diagram", id.0))
+                .relative()
                 .when(below, |d| d.mt(px(-4.)).pt(px(12.)).border_t_1().border_color(Theme::line_divider()))
                 .when(!below, |d| d.pt(px(top)))
                 .pb(px(12.))
@@ -1158,9 +1213,15 @@ impl R<'_> {
                 .items_center()
                 .gap(px(8.))
                 .children(pic)
+                .children(expand)
                 .children(note.map(|n| {
                     div().w_full().font_family(theme::MONO_FONT).text_size(px(12.)).line_height(px(18.)).text_color(Theme::text_caption()).child(n)
                 }))
+                .map(|d| {
+                    #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+                    let d = d.children(loading);
+                    d
+                })
                 .when(!below && !self.ed.read_only, |d| {
                     d.cursor_text().on_mouse_down(
                         MouseButton::Left,
@@ -1202,6 +1263,39 @@ impl Editor {
 }
 
 pub(super) const TOP: Env = Env { depth: 0, cell: false, color: None, in_callout: false, root: true, column: false, quote: false, width: 0., nowrap: false };
+
+fn title_spec() -> TextSpec {
+    let mut spec = TextSpec::body();
+    spec.size = theme::title().size;
+    spec.line_height = theme::title().line_height;
+    spec.weight = FontWeight(theme::style().num("title.weight"));
+    if let Some(c) = theme::style().color("title.color") { spec.color = c; }
+    let font = theme::title_font();
+    if font != theme::body_font() { spec.font = Some(font); }
+    spec
+}
+
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+impl Editor {
+    pub(crate) fn picture_content(&mut self, width: f32, title: bool, window: &mut Window, cx: &mut Context<Self>) -> Div {
+        self.layout.content = width;
+        self.sync_table_views(true, window, cx);
+        let r = R {
+            ed: self, units: Rc::default(), eqnos: Rc::new(equation_numbers(&self.core.doc)),
+            focused: false, selected: Rc::default(), targets: RefCell::default(),
+            flat: None, cache: self.cache.clone(), bounds: self.block_bounds.clone(), ghost: true, picture_export: true,
+        };
+        let env = Env { width, ..TOP };
+        let blocks = &self.core.doc.blocks;
+        div().w(px(width)).flex().flex_col().font_family(theme::DOC_UI_FONT)
+            .when(title, |d| d.child(div().flex().items_start().pb(px(24.))
+                .children(self.doc_icon_el(cx))
+                .child(div().flex_1().min_w_0().child(r.text_el(TITLE, &self.core.doc.title, title_spec(), Align::Left, None)))))
+            .children(visible_with_gaps(blocks, env).into_iter().map(|(i, gap)| {
+                div().mt(px(gap)).w_full().child(r.block(&blocks[i], blocks, i, env, cx))
+            }))
+    }
+}
 
 impl Editor {
     /// Rebuilds the list items from the document and tells the list which of
@@ -1342,23 +1436,18 @@ impl Editor {
             cache: self.cache.clone(),
             bounds: self.block_bounds.clone(),
             ghost: false,
+            picture_export: false,
         };
         let mut cover = None;
         let content = match item {
             Item::Header => {
                 // The page title above the document body.
-                let mut spec = TextSpec::body();
-                spec.size = theme::title().size;
-                spec.line_height = theme::title().line_height;
-                spec.weight = FontWeight(theme::style().num("title.weight"));
-                if let Some(c) = theme::style().color("title.color") { spec.color = c; }
-                let tf = theme::title_font();
-                if tf != theme::body_font() { spec.font = Some(tf); }
+                let spec = title_spec();
                 cover = self.cover_el(window, cx);
                 let bars = self.cloud_bars_el(None, false, cx);
                 // 外观 › 标题 隐藏 (#558): the page keeps its top margin and the icon; the title comes back with the caret.
                 if self.title_hidden() {
-                    div().relative().group("doc-header").children(bars.map(|b| div().pt(px(16.)).child(b))).pt(px(if crate::theme::compact(f32::from(window.viewport_size().width)) { 20. } else if crate::settings::feishu() { 48. } else { 52. }))
+                    div().relative().group("doc-header").children(bars.map(|b| div().pt(px(16.)).child(b))).pt(self.header_overlap + px(if crate::theme::compact(f32::from(window.viewport_size().width)) { PHONE_TITLE_GAP } else if crate::settings::feishu() { 48. } else { 52. }))
                         .children(self.header_entries(window, cx)).children(self.doc_icon_el(cx).map(|ic| div().pb(px(8.)).child(ic)))
                         .children(self.props_el(cx))
                         .into_any_element()
@@ -1368,7 +1457,7 @@ impl Editor {
                         .group("doc-header")
                         .children(bars.map(|b| div().pt(px(16.)).child(b)))
                         // A phone's title sits just under the top bar.
-                        .pt(px(if crate::theme::compact(f32::from(window.viewport_size().width)) { 20. } else if crate::settings::feishu() { 48. } else { 52. }))
+                        .pt(self.header_overlap + px(if crate::theme::compact(f32::from(window.viewport_size().width)) { PHONE_TITLE_GAP } else if crate::settings::feishu() { 48. } else { 52. }))
                         .pb(px(if crate::settings::feishu() { 22. } else { 24. }))
                         .children(self.header_entries(window, cx))
                         .child(
@@ -1691,17 +1780,18 @@ impl Editor {
             return;
         };
         let margin = px(40.);
+        let top = view.top() + self.header_overlap;
         // 打字机模式: a caret (not a selection, nor a word being composed) keeps
         // its line in the middle; a line taller than the page reveals as usual.
         let tw = matches!(req, Reveal::Caret) && self.typewriter_on() && t.size.height <= view.size.height - margin * 2.;
         let d = match req {
             Reveal::Caret if tw => {
-                let d = t.center().y - (view.top() + view.size.height * TYPEWRITER_LINE);
+                let d = t.center().y - (top + (view.size.height - self.header_overlap) * TYPEWRITER_LINE);
                 if d.abs() < px(1.) { px(0.) } else { d }
             }
-            Reveal::Caret if t.top() < view.top() + margin => t.top() - (view.top() + margin),
+            Reveal::Caret if t.top() < top + margin => t.top() - (top + margin),
             Reveal::Caret if t.bottom() > view.bottom() - margin => {
-                (t.bottom() - (view.bottom() - margin)).min(t.top() - view.top() - margin)
+                (t.bottom() - (view.bottom() - margin)).min(t.top() - top - margin)
             }
             Reveal::Caret => px(0.),
             Reveal::At(y) => t.top() - (view.top() + px(y)),
@@ -1711,7 +1801,7 @@ impl Editor {
             Reveal::Find(_) if crate::settings::typewriter() && !self.read_only => t.center().y - (view.top() + view.size.height * TYPEWRITER_LINE),
             Reveal::Find(_) if t.top() >= view.top() + px(250.) && t.bottom() <= view.bottom() - margin => px(0.),
             Reveal::Find(_) => t.top() - (view.top() + view.size.height / 2.),
-            Reveal::Block(_) => t.top() - view.top() - px(24.),
+            Reveal::Block(_) => t.top() - top - px(24.),
         };
         let at = self.list.scroll_px_offset_for_scrollbar().y;
         // The page's start or end held the last glide steps: the line goes no
@@ -1796,7 +1886,7 @@ impl Editor {
             .is_some_and(|b| {
                 // under the floating outline: the handle would be drawn over the panel
                 let reach = Bounds::from_corners(point(b.left() - px(60.), b.top()), point(b.left(), b.top() + px(26.)));
-                b.top() < viewport.top() || b.top() + px(26.) > viewport.bottom() || self.cat_rect.get().is_some_and(|c| c.intersects(&reach))
+                b.top() < viewport.top() + self.header_overlap || b.top() + px(26.) > viewport.bottom() || self.cat_rect.get().is_some_and(|c| c.intersects(&reach))
             });
         self.code_rows = code_rows(&self.cache.borrow());
         // Sets the margins `sync_items` keys on.
@@ -2346,7 +2436,7 @@ pub(super) fn block_feishu(&self, b: &Block, siblings: &[Block], idx: usize, env
             BlockKind::Board(bd) => self.board_block(b, bd, cx),
             BlockKind::DataTable(t) => self.datatable_block(b, t, cx),
             BlockKind::File(f) => self.file(b, f, env, cx),
-            BlockKind::Table(t) if self.ghost => self.ghost_table(b, t, env.width, cx),
+            BlockKind::Table(t) if self.ghost && !self.picture_export => self.ghost_table(b, t, env.width, cx),
             BlockKind::Table(t) => self.table(b, t, env.root, env.width, cx),
             BlockKind::Grid => self.grid(b, env, cx),
             BlockKind::Column { .. } => self.blocks(&b.children, env, cx).into_any_element(),

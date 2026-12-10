@@ -2542,7 +2542,7 @@ mod tests {
     fn code_block_logical_line_dd_and_o() {
         let mut core = Core::new(Document {
             title: RichText::plain("T"),
-            blocks: vec![Block::new(BlockKind::Code { lang: "rust".into(), caption: None, wrap: false, show_code: false }, RichText::plain("  let a = 1;\n  let b = 2;"))],
+            blocks: vec![Block::new(BlockKind::Code { lang: "rust".into(), caption: None, wrap: false, show_code: false, raw: false }, RichText::plain("  let a = 1;\n  let b = 2;"))],
             ..Default::default()
         });
         let id = core.doc.blocks[0].id;

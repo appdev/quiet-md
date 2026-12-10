@@ -1,0 +1,205 @@
+<title>表格、分欄、代碼與公式</title>
+<p>要在同樣幾個維度上對比多項內容，用表格；想把幾塊相互獨立的內容並排擺放，用分欄。代碼塊支持語法高亮和行號，Mermaid 能把幾行文字畫成圖，LaTeX 公式能和正文自然地排在一起。</p>
+<h1>表格</h1><h2>插入表格</h2><p>在斜槓菜單中選擇“表格”，然後在網格里選好行列數，最大 9 × 9。按 <code>⌘ ⌥ A</code> 可以直接插入一個 3 × 3 的表格。從 Markdown、網頁或飛書粘貼過來的表格，也會變成可編輯的表格。</p>
+<h2>項目進度一覽</h2><p>下面這個示例綜合用到了標題行、合併單元格、背景色、對齊方式、任務和列表。</p>
+<table><colgroup><col width="130"/><col width="130"/><col width="150"/><col width="280"/></colgroup><thead><tr><th background-color="light-gray"><p>階段</p></th><th background-color="light-gray"><p>負責人</p></th><th background-color="light-gray"><p>狀態</p></th><th background-color="light-gray"><p>交付內容</p></th></tr></thead><tbody>
+<tr><td rowspan="2" vertical-align="middle"><p><b>設計</b></p></td><td><p>小林</p></td><td background-color="light-green"><p>已完成</p></td><td><checkbox done="true">交互設計</checkbox><checkbox done="true">視覺規範</checkbox></td></tr>
+<tr><td><p>小周</p></td><td background-color="light-yellow"><p>進行中</p></td><td><checkbox done="true">圖標</checkbox><checkbox done="false">插畫</checkbox></td></tr>
+<tr><td><p><b>開發</b></p></td><td><p>小陳</p></td><td background-color="light-blue"><p>已排期</p></td><td><ul><li>客戶端評審：11 月 18 日</li><li>服務端評審：11 月 20 日</li></ul></td></tr>
+<tr><td><p><b>發佈</b></p></td><td colspan="2" background-color="light-gray"><p align="center">等待前序階段完成</p></td><td><p>發佈說明和截圖</p></td></tr>
+</tbody></table>
+<h2>選擇與調整</h2><ul><li><b>選中單元格：</b>從一個單元格拖到另一個單元格，即可選中一片矩形區域。</li><li><b>選中整行或整列：</b>點擊行或列的灰色手柄。按住 Shift 可以擴大選區。</li><li><b>插入行或列：</b>把指針移到兩個手柄之間，點擊出現的加號。</li><li><b>調整順序：</b>選中一行或一列，然後拖動它。</li><li><b>調整列寬：</b>拖動列的邊線。塊菜單里的“均分列寬”可以讓各列一樣寬。</li><li><b>刪除：</b>選中一行或一列，點擊工具欄上的刪除按鈕。</li><li><b>自動換行：</b>右鍵單元格，關掉“自動換行”，這一列（或選中的幾列）只顯示一行，被截斷的文字懸停可看全文。</li></ul>
+<h2>單元格工具欄</h2><table><colgroup><col width="210"/><col width="480"/></colgroup><tbody>
+<tr><td><p>合併與拆分</p></td><td><p>把選中的矩形區域合併成一個單元格，或把合併過的單元格重新拆開。</p></td></tr><tr><td><p>背景顏色</p></td><td><p>用單元格底色區分分組或標示狀態。</p></td></tr><tr><td><p>對齊方式</p></td><td><p>水平方向可左對齊、居中或右對齊；垂直方向可頂部對齊、垂直居中或底部對齊。</p></td></tr><tr><td><p>文字樣式</p></td><td><p>給選中的單元格統一設置加粗、斜體、下划線、刪除線、行內代碼或文字顏色。</p></td></tr>
+</tbody></table>
+<h2>標題行與標題列</h2><p>在表格的塊菜單中打開“標題行”，第一行會顯示為表頭樣式；表格很長時，滾動過程中它也會一直留在頂部。打開“標題列”，第一列會顯示為表頭樣式，適合做對比表。</p>
+<table><colgroup><col width="180"/><col width="170"/><col width="170"/><col width="170"/></colgroup><thead><tr><th><p></p></th><th><p>方案 A</p></th><th><p>方案 B</p></th><th><p>方案 C</p></th></tr></thead><tbody>
+<tr><th><p>預算</p></th><td><p>¥12,000</p></td><td background-color="light-green"><p><b>¥8,000</b></p></td><td><p>¥15,000</p></td></tr><tr><th><p>週期</p></th><td><p>6 周</p></td><td background-color="light-green"><p><b>4 周</b></p></td><td><p>8 周</p></td></tr><tr><th><p>風險</p></th><td background-color="light-yellow"><p>中</p></td><td><p>低</p></td><td background-color="light-red"><p>高</p></td></tr><tr><th><p>靈活性</p></th><td><p>較好</p></td><td><p>有限</p></td><td><p>非常好</p></td></tr>
+</tbody></table>
+<h2>表格標題</h2><p>表格上方可以寫一行標題。選中表格或把光標放進單元格，上方會出現“輸入表格標題”，點一下就能輸入。標題里也能寫公式：用 <code>$</code> 把 LaTeX 包起來，離開標題後顯示成公式，點回去又能看到原文。在標題里按回車進入第一個單元格，按 Esc 選中整個表格。</p>
+<table caption="圓的面積 $S = \pi r^2$"><colgroup><col width="200"/><col width="200"/></colgroup><thead><tr><th><p>半徑 <latex>r</latex></p></th><th><p>面積 <latex>S</latex></p></th></tr></thead><tbody>
+<tr><td><p>1</p></td><td><p>3.14</p></td></tr><tr><td><p>2</p></td><td><p>12.57</p></td></tr><tr><td><p>3</p></td><td><p>28.27</p></td></tr>
+</tbody></table>
+<p>沒寫標題的表格平時不顯示標題欄。導出 Markdown 時，標題寫在表格上方的一行裡。</p>
+<h2>單元格里能放甚麼</h2><p>單元格里可以放段落、標題、列表、任務、代碼和公式。在單元格內按 Enter，會新起一個段落。</p>
+<table><colgroup><col width="345"/><col width="345"/></colgroup><tbody><tr><td><pre lang="bash"><code>git switch -c feature/table&#10;git push -u origin HEAD</code></pre></td><td><p>用代碼塊整理常用命令，查起來很方便。</p></td></tr><tr><td><p>面積：<latex>S = \pi r^2</latex></p><p>周長：<latex>C = 2\pi r</latex></p></td><td><p>公式可以和文字混排，也可以分成多個段落。</p></td></tr></tbody></table>
+<callout emoji="💡" background-color="light-blue" border-color="blue"><p>粘貼用 <code>|</code> 分隔的 Markdown 表格，會直接生成表格。初始列寬隨內容而定：內容短的列保持緊湊，文字多的列會分到更多空間。之後仍可拖動列的邊線調整寬度。導出 Markdown 時，表格也會寫成這種格式。</p></callout>
+<h1>分欄</h1><p>在斜槓菜單中選擇“分欄”，再選擇一到五欄。每一欄都是獨立的區域，裡面可以放其他塊。</p>
+<h2>兩欄做對比</h2><grid><column width-ratio="0.5"><callout emoji="👍" background-color="light-green" border-color="green"><p><b>做得好的地方</b></p><ul><li>本地文件，離線可用</li><li>文檔可以自己備份</li><li>原生的書寫界面</li></ul></callout></column><column width-ratio="0.5"><callout emoji="🤔" background-color="light-orange" border-color="orange"><p><b>需要提前考慮的地方</b></p><ul><li>多設備同步需要登錄賬號</li><li>備份需要自己負責</li><li>不能多人同時編輯</li></ul></callout></column></grid>
+<h2>三欄梳理流程</h2><grid><column width-ratio="0.3333"><h3>記錄</h3><p>按 <code>⌘ ⇧ N</code> 打開一個新的筆記窗口，把想法記下來。</p></column><column width-ratio="0.3333"><h3>整理</h3><p>把相關頁面歸到一起，置頂最常用的頁面和參考資料。</p></column><column width-ratio="0.3334"><h3>回顧</h3><p>用 <code>⌘ J</code> 搜索，順著反向引用找到相關筆記。</p></column></grid>
+<h2>調整寬度</h2><p>拖動兩欄之間的空隙即可。寬度接近等分或簡單比例時，會輕輕吸附上去。</p>
+<grid><column width-ratio="0.3"><p><b>項目</b></p><p><b>週期</b></p><p><b>目標</b></p></column><column width-ratio="0.7"><p>輕羽</p><p>2026 年 10 月至 12 月</p><p>一款安靜、可靠的書寫工具，讓筆記始終掌握在你自己手裡</p></column></grid>
+<h2>增加或刪除欄</h2><ul><li>把指針移到兩欄之間，點擊加號即可新增一欄，最多十欄。</li><li>清空某一欄的全部內容，這一欄就會被刪除。只剩一欄時，分欄會還原成普通的塊。</li></ul>
+<h1>行內代碼</h1><p>命令、文件名和函數名適合寫成行內代碼，比如 <code>brew install ripgrep</code> 或 <code>~/.zshrc</code>。輸入時用反引號把文字包起來，或者選中文字後按 <code>⌘ ⌃ C</code>。</p>
+<h1>代碼塊</h1><h2>插入代碼塊</h2><ul><li>在行首輸入三個反引號，再按空格或 Enter。如果在後面寫上語言，比如 <code>```python</code>，會直接選好這種語言。</li><li>在斜槓菜單中選擇“代碼塊”，或按 <code>⌘ ⌥ C</code>。</li><li>也可以通過塊菜單，把已有的段落轉換為代碼塊。</li></ul>
+<p>在代碼塊里，Tab 會插入四個空格，Shift-Tab 減少縮進，Enter 換行。代碼塊內不識別 Markdown 格式，粘貼進來的內容一律按純文本處理。</p>
+<h2>語言與高亮</h2><p>把指針移到代碼塊上，就可以選擇它的語言。語言選擇器支持搜索，內置七十多種語言。</p>
+<pre lang="python" caption="fetch_weather.py"><code>import json
+from urllib.request import urlopen
+
+def fetch_weather(city: str) -&gt; dict:
+    """示例客戶端：運行前請把佔位 API 換成真實地址。"""
+    url = f"https://api.example.com/weather?city={city}"
+    with urlopen(url, timeout=5) as response:
+        return json.load(response)
+
+if __name__ == "__main__":
+    print(fetch_weather("Beijing")["temp"], "°C")</code></pre>
+<pre lang="typescript" caption="useDebounce.ts"><code>import { useEffect, useState } from "react";
+
+// 輸入停止 delay 毫秒後才更新。
+export function useDebounce&lt;T&gt;(value: T, delay = 300): T {
+  const [debounced, setDebounced] = useState(value);
+  useEffect(() =&gt; {
+    const id = setTimeout(() =&gt; setDebounced(value), delay);
+    return () =&gt; clearTimeout(id);
+  }, [value, delay]);
+  return debounced;
+}</code></pre>
+<pre lang="rust" caption="word_count.rs"><code>use std::collections::HashMap;
+
+/// 統計每個單詞出現的次數，不區分大小寫。
+fn word_count(text: &amp;str) -&gt; HashMap&lt;String, usize&gt; {
+    let mut counts = HashMap::new();
+    for word in text.split_whitespace() {
+        *counts.entry(word.to_lowercase()).or_insert(0) += 1;
+    }
+    counts
+}</code></pre>
+<pre lang="sql" caption="月活躍用戶"><code>SELECT date_trunc('month', visited_at) AS month,
+       COUNT(DISTINCT user_id)         AS mau
+FROM   visits
+WHERE  visited_at &gt;= '2026-01-01'
+GROUP  BY 1
+ORDER  BY 1;</code></pre>
+<pre lang="json" caption="settings.json"><code>{
+  "sidebar_width": 284,
+  "window_size": [1280, 800],
+  "quick_note_size": [640, 800]
+}</code></pre>
+<pre lang="bash" caption="備份文檔"><code># 給文檔打一個帶日期的壓縮包。
+cd ~/Documents
+tar -czf "輕羽-$(date +%F).tar.gz" "Quiet Notes"</code></pre>
+<h2>命名與換行</h2><p>點擊代碼塊上方的描述，可以寫上文件名或一句說明。長代碼行默認橫向滾動；如果更想不滾動就能讀完，可以在代碼塊的控件里打開“自動換行”。</p>
+<pre lang="plaintext" caption="錯誤日誌示例" wrap="true"><code>2026-11-01 09:42:17.381 ERROR [save] 磁盤空間不足（No space left on device）。文檔尚未保存，請先清理出一些磁盤空間，然後再重新保存這篇文檔。</code></pre>
+<h2>複製與折疊</h2><ul><li>點擊複製按鈕，會複製整個代碼塊的內容，不帶行號。</li><li>代碼塊很長時，可以點左側的三角形把它折疊起來。</li><li>是否顯示行號由文檔主題決定：Craft、飛書和 Obsidian 顯示行號，Notion 不顯示。</li></ul>
+<h1>Mermaid 圖</h1><p>Mermaid 是一種用幾行文字描述圖的寫法。把代碼塊的語言設成 Mermaid（或者在行首輸入 <code>```mermaid</code> 再按空格），輕羽就會把代碼畫成圖。改圖就是改文字：不用拖方框，也不用對齊箭頭。</p>
+<pre lang="mermaid"><code>flowchart LR
+  A[寫作] --&gt; B{寫好了？}
+  B -- 是 --&gt; C[發佈]
+  B -- 否 --&gt; D[修改] --&gt; B</code></pre>
+<h2>編輯圖</h2><ul><li>點一下圖就能編輯：光標在代碼塊里時，代碼顯示在圖的上方，圖跟著輸入更新。</li><li>在代碼塊的工具欄里點“隱藏圖表”，會一直顯示代碼；點“顯示圖表”再變回圖。</li><li>代碼寫錯時，代碼塊會顯示代碼和一句簡短的說明，指出錯在第幾行第幾個字。</li><li>窗口很窄時，橫向的寬流程圖會改成從上往下排。</li><li>Markdown 文件里的 Mermaid 仍是普通代碼塊，別的編輯器照樣能讀，<cite type="doc" href="../Markdown 文件/輕羽里的 Markdown.xml" file-type="docx">輕羽里的 Markdown</cite> 里有說明。</li></ul>
+<h2>十三種圖</h2><p>代碼的第一行決定畫哪種圖：</p>
+<table><colgroup><col width="230"/><col width="460"/></colgroup><thead><tr><th><p>圖</p></th><th><p>第一行</p></th></tr></thead><tbody>
+<tr><td><p>流程圖</p></td><td><p><code>flowchart LR</code>（從左到右）或 <code>flowchart TD</code>（從上到下）</p></td></tr>
+<tr><td><p>時序圖</p></td><td><p><code>sequenceDiagram</code></p></td></tr>
+<tr><td><p>類圖</p></td><td><p><code>classDiagram</code></p></td></tr>
+<tr><td><p>狀態圖</p></td><td><p><code>stateDiagram-v2</code></p></td></tr>
+<tr><td><p>實體關係圖</p></td><td><p><code>erDiagram</code></p></td></tr>
+<tr><td><p>甘特圖</p></td><td><p><code>gantt</code></p></td></tr>
+<tr><td><p>餅圖</p></td><td><p><code>pie</code></p></td></tr>
+<tr><td><p>思維導圖</p></td><td><p><code>mindmap</code></p></td></tr>
+<tr><td><p>用戶旅程圖</p></td><td><p><code>journey</code></p></td></tr>
+<tr><td><p>時間線</p></td><td><p><code>timeline</code></p></td></tr>
+<tr><td><p>Git 圖</p></td><td><p><code>gitGraph</code></p></td></tr>
+<tr><td><p>象限圖</p></td><td><p><code>quadrantChart</code></p></td></tr>
+<tr><td><p>XY 圖（柱狀圖和折線圖）</p></td><td><p><code>xychart-beta</code>；橫軸的中文名稱要加英文引號，比如 <code>["週一", "週二"]</code></p></td></tr>
+</tbody></table>
+<p>想畫別的圖，先複製一個最接近的示例，再改裡面的文字。</p>
+<h2>常用的幾種</h2><h3>時序圖</h3><p>誰和誰之間按甚麼順序來回傳遞消息：</p>
+<pre lang="mermaid"><code>sequenceDiagram
+  participant U as 我
+  participant Q as 輕羽
+  U-&gt;&gt;Q: 打開一篇筆記
+  Q--&gt;&gt;U: 顯示內容
+  U-&gt;&gt;Q: 輸入文字
+  Note over U,Q: 停頓片刻後自動保存</code></pre>
+<h3>甘特圖</h3><p>一項計劃里每件事從哪天開始、做幾天：</p>
+<pre lang="mermaid"><code>gantt
+  title 發佈計劃
+  dateFormat YYYY-MM-DD
+  section 開發
+  寫代碼 :a1, 2026-12-01, 5d
+  寫指南 :after a1, 3d
+  section 發佈
+  發佈新版 :2026-12-10, 2d</code></pre>
+<h3>餅圖</h3><p>幾部分各佔多少：</p>
+<pre lang="mermaid"><code>pie title 本周時間
+  "寫作" : 45
+  "閱讀" : 30
+  "整理" : 25</code></pre>
+<h3>思維導圖</h3><p>用縮進表示層級，往右縮進一層就是下一級：</p>
+<pre lang="mermaid"><code>mindmap
+  root((輕羽))
+    寫
+      段落
+      表格
+    畫
+      畫板
+      Mermaid 圖</code></pre>
+<h2 folded="true">其餘八種的示例</h2><h3>類圖</h3>
+<pre lang="mermaid"><code>classDiagram
+  class Note {
+    +String title
+    +save() void
+  }
+  Note &lt;|-- Page
+  Note &lt;|-- Board</code></pre>
+<h3>狀態圖</h3>
+<pre lang="mermaid"><code>stateDiagram-v2
+  [*] --&gt; 草稿
+  草稿 --&gt; 審閱 : 分享
+  審閱 --&gt; 草稿 : 修改
+  審閱 --&gt; [*] : 發佈</code></pre>
+<h3>實體關係圖</h3>
+<pre lang="mermaid"><code>erDiagram
+  FOLDER ||--o{ PAGE : contains
+  PAGE {
+    string title
+    date modified
+  }</code></pre>
+<h3>用戶旅程圖</h3>
+<pre lang="mermaid"><code>journey
+  title 寫一篇筆記
+  section 開始
+    打開應用: 5: 我
+    找到文件夾: 3: 我
+  section 寫作
+    輸入文字: 5: 我</code></pre>
+<h3>時間線</h3>
+<pre lang="mermaid"><code>timeline
+  title 我的一年
+  春 : 開始寫日記
+  夏 : 整理旅行筆記 : 畫行程圖
+  秋 : 寫讀書筆記</code></pre>
+<h3>Git 圖</h3>
+<pre lang="mermaid"><code>gitGraph
+  commit
+  branch draft
+  commit
+  commit
+  checkout main
+  merge draft
+  commit</code></pre>
+<h3>象限圖</h3>
+<pre lang="mermaid"><code>quadrantChart
+  title 先做哪件事
+  x-axis 省力 --&gt; 費力
+  y-axis 價值低 --&gt; 價值高
+  列提綱: [0.3, 0.8]
+  重寫一遍: [0.8, 0.7]
+  改錯字: [0.2, 0.3]</code></pre>
+<h3>XY 圖</h3>
+<pre lang="mermaid"><code>xychart-beta
+  title "每天寫的字數"
+  x-axis ["週一", "週二", "週三", "週四", "週五"]
+  y-axis "字數" 0 --&gt; 2000
+  bar [800, 1200, 600, 1500, 1800]
+  line [700, 1000, 900, 1300, 1600]</code></pre>
+<h1>公式</h1><h2>插入公式</h2><p>在兩個美元符號之間輸入 LaTeX：輸入 <code>$a^2+b^2=c^2$</code>，敲下結尾的美元符號時，它就會變成 <latex>a^2+b^2=c^2</latex>。用兩個美元符號作為分隔符也可以。</p><p>也可以在斜槓菜單中選擇“公式”。按 Esc 結束編輯。點擊已有的公式可以再次編輯；輸入有誤時會被標出來，但不會破壞文檔。</p>
+<h2>常用寫法</h2><table><colgroup><col width="300"/><col width="390"/></colgroup><thead><tr><th><p>效果</p></th><th><p>LaTeX</p></th></tr></thead><tbody>
+<tr><td><p><latex>\frac{a}{b} + \sqrt{x}</latex></p></td><td><p><code>\frac{a}{b} + \sqrt{x}</code></p></td></tr><tr><td><p><latex>x_1, x_2, \ldots, x_n</latex></p></td><td><p><code>x_1, x_2, \ldots, x_n</code></p></td></tr><tr><td><p><latex>\sum_{i=1}^{n} i = \frac{n(n+1)}{2}</latex></p></td><td><p><code>\sum_{i=1}^{n} i = \frac{n(n+1)}{2}</code></p></td></tr><tr><td><p><latex>\int_0^1 x^2 \, dx = \frac{1}{3}</latex></p></td><td><p><code>\int_0^1 x^2 \, dx = \frac{1}{3}</code></p></td></tr><tr><td><p><latex>\lim_{x \to 0} \frac{\sin x}{x} = 1</latex></p></td><td><p><code>\lim_{x \to 0} \frac{\sin x}{x} = 1</code></p></td></tr><tr><td><p><latex>\alpha, \beta, \gamma, \Delta, \Omega</latex></p></td><td><p><code>\alpha, \beta, \gamma, \Delta, \Omega</code></p></td></tr><tr><td><p><latex>A = \begin{pmatrix} 1 &amp; 2 \\ 3 &amp; 4 \end{pmatrix}</latex></p></td><td><p><code>\begin{pmatrix} 1 &amp; 2 \\ 3 &amp; 4 \end{pmatrix}</code></p></td></tr><tr><td><p><latex>f(x) = \begin{cases} x &amp; x \ge 0 \\ -x &amp; x &lt; 0 \end{cases}</latex></p></td><td><p><code>\begin{cases} x &amp; x \ge 0 \\ -x &amp; x &lt; 0 \end{cases}</code></p></td></tr>
+</tbody></table>
+<h2>在正文中寫數學</h2><p>一元二次方程 <latex>ax^2 + bx + c = 0</latex> 的解為 <latex>x = \frac{-b \pm \sqrt{b^2 - 4ac}}{2a}</latex>。當 <latex>\Delta = b^2 - 4ac &lt; 0</latex> 時，方程沒有實數解。</p><p>想讓公式單獨佔一行，就把它放進一個居中的段落：</p><p align="center"><latex>e^{i\pi} + 1 = 0</latex></p><p align="center"><latex>\mathbb{E}[X] = \sum_x x \, P(X=x)</latex></p>
+<callout emoji="📐" background-color="light-purple" border-color="purple"><p>導出 Markdown 時，公式會保留為 <code>$…$</code>，可以直接放進其他支持 LaTeX 的編輯器。</p></callout>
+<hr/><p>下一篇：<cite type="doc" href="圖片、附件與封面.xml" file-type="docx">圖片、附件與封面</cite>。</p>

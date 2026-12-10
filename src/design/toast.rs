@@ -24,9 +24,9 @@ use web_time::Instant;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ToastTone { Success, Error, Info }
 
-/// Sonner's `width`, `gap` and `visibleToasts`; how far each toast behind peeks out and how much
+/// Sonner's maximum width, `gap` and `visibleToasts`; how far each toast behind peeks out and how much
 /// narrower it is (Sonner scales it by 5% a step).
-const WIDTH: f32 = 356.;
+const MAX_WIDTH: f32 = 356.;
 const GAP: f32 = 14.;
 const SHOWN: usize = 3;
 const PEEK: f32 = 10.;
@@ -37,7 +37,7 @@ const LIFE: f32 = 4.;
 const LIFE_ACTION: f32 = 6.;
 const FADE: f32 = 0.3;
 /// A phone's: below the window's header, clear of the path in it (a toast over the breadcrumbs hid
-/// where a move went), above the keyboard.
+/// where a move went), above the keyboard. The status bar's height comes on top of it.
 const TOP: f32 = crate::app::HEADER_H + 8.;
 /// Elsewhere at the bottom, Sonner's `bottom-center` and its offset: under the header a toast
 /// still covered a folder page's first cards.
@@ -64,17 +64,22 @@ impl Toast {
     fn card(&self, id: u64, close: Option<Run>, window: &Window) -> Stateful<Div> {
         let g = geo();
         let mark = match self.tone { ToastTone::Success => "circle-check", ToastTone::Error => "octagon-x", ToastTone::Info => "info" };
-        // the text's column: the card less its padding, the mark and the action's button
+        let title = crate::settings::label(&self.title);
+        let description = self.description.as_ref().map(crate::settings::label);
         let action_w = self.action.as_ref().map_or(0., |(name, _)| line_w(&crate::settings::label(name), g.text_xs, window) + 16. + 6.);
-        let width = WIDTH - 2. * g.toast_px - 16. - 6. - action_w;
-        let text = |s: &SharedString| div().min_w_0().child(clamped(&crate::settings::label(s), width, window));
-        div().id(("toast", id as usize)).relative().w(px(WIDTH)).flex().items_center().gap(px(6.)).px(px(g.toast_px)).py(px(g.toast_py)).rounded(px(g.toast_r))
+        let fixed_w = 2. * g.toast_px + 16. + 6. + action_w;
+        let max_w = MAX_WIDTH.min(f32::from(window.viewport_size().width) - 24.);
+        let natural_w = title.lines().chain(description.as_deref().unwrap_or("").lines())
+            .map(|line| line_w(line, 13., window)).fold(0., f32::max);
+        let width = natural_w.ceil().min((max_w - fixed_w).max(1.));
+        let text = |s: &str| div().min_w_0().child(clamped(s, width, window));
+        div().id(("toast", id as usize)).relative().w(px(width + fixed_w)).flex().items_center().gap(px(6.)).px(px(g.toast_px)).py(px(g.toast_py)).rounded(px(g.toast_r))
             .bg(color::popover()).shadow(shadow::toast())
             .font_family(crate::theme::ui_family()).text_size(px(13.)).line_height(px(super::text::SM_LINE)).text_color(color::foreground())
             .child(icon(mark, 16., color::foreground()).flex_none())
             .child(div().flex_1().min_w_0().flex().flex_col().gap(px(2.))
-                .child(text(&self.title))
-                .when_some(self.description.as_ref(), |d, s| d.child(text(s).text_color(color::muted_foreground()))))
+                .child(text(&title))
+                .when_some(description.as_deref(), |d, s| d.child(text(s).text_color(color::muted_foreground()))))
             .when_some(self.action.clone(), |d, (name, run)| {
                 let close = close.clone();
                 d.child(Button::primary(("toast-action", id as usize)).sized(ButtonSize::Xs).label(crate::settings::label(&name))
@@ -268,7 +273,7 @@ pub fn toaster(window: &mut Window, cx: &mut App) -> Option<AnyElement> {
     let closer = |id: u64| -> Run { Rc::new(move |window, cx| close(window, id, cx)) };
     let stack_el = if over {
         // spread out: each whole, the newest nearest the edge
-        div().flex().map(|d| if BOTTOM.is_some() { d.flex_col_reverse() } else { d.flex_col() }).gap(px(GAP))
+        div().flex().map(|d| if BOTTOM.is_some() { d.flex_col_reverse() } else { d.flex_col() }).items_center().gap(px(GAP))
             .children(shown.into_iter().map(|(id, t, op)| t.card(id, Some(closer(id)), window).opacity(op)))
     } else {
         // the ones behind as bare cards peeking out past the front one (away from the edge), drawn first so it covers them
@@ -288,7 +293,7 @@ pub fn toaster(window: &mut Window, cx: &mut App) -> Option<AnyElement> {
         .capture_any_mouse_down(|_, window, cx| take_focus(window, cx))
         .on_key_down(|e, window, cx| if e.keystroke.key == "escape" && dismiss_front(window, cx) { cx.stop_propagation() })
         .child(stack_el);
-    let at = match BOTTOM { Some(b) => anchored().anchor(Anchor::BottomLeft).position(point(px(0.), window.viewport_size().height - px(b))), None => anchored().position(point(px(0.), px(TOP))) };
+    let at = match BOTTOM { Some(b) => anchored().anchor(Anchor::BottomLeft).position(point(px(0.), window.viewport_size().height - px(b))), None => anchored().position(point(px(0.), px(TOP) + window.insets().safe_area.top)) };
     Some(deferred(at.position_mode(AnchoredPositionMode::Window)
         .child(div().w(vw).flex().justify_center().child(area))).with_priority(20).into_any_element())
 }

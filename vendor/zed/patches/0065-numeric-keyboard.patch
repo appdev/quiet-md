@@ -1,0 +1,38 @@
+A digits-only text field (a sign-in code) asks software keyboards for their number pad: TextInputConfiguration::numeric, mapped to UIKeyboardType::NumberPad on iOS (and to TYPE_CLASS_NUMBER by vendor/gpui_android). Without it the code field got the full keyboard.
+
+diff --git a/crates/gpui/src/platform.rs b/crates/gpui/src/platform.rs
+index e1e50a7b0ad0a39e55142795ac4e50fe1bbf488d..91139ad9a59921245a9c224a23d1d66ed3231bb7 100644
+--- a/crates/gpui/src/platform.rs
++++ b/crates/gpui/src/platform.rs
+@@ -2607,6 +2607,9 @@ pub struct TextInputConfiguration {
+     pub suggestions: bool,
+     /// The action advertised on a software keyboard's confirm ("enter") key.
+     pub input_action: TextInputAction,
++    /// quiet.md: the field takes digits only (a sign-in code): software keyboards show their
++    /// number pad (iOS `UIKeyboardType::NumberPad`, Android `TYPE_CLASS_NUMBER`).
++    pub numeric: bool,
+ }
+ 
+ /// Automatic capitalization applied by software keyboards.
+diff --git a/crates/gpui_ios/src/ios/text_input.rs b/crates/gpui_ios/src/ios/text_input.rs
+index cf72a35a405b48e62e5c6e222b68a492ad0ad917..7eea67dea0264969960c797c15fbf6cdb91cdc50 100644
+--- a/crates/gpui_ios/src/ios/text_input.rs
++++ b/crates/gpui_ios/src/ios/text_input.rs
+@@ -238,7 +238,8 @@ define_class!(
+ 
+     unsafe impl UITextInputTraits for TextInputView {
+         #[unsafe(method(keyboardType))]
+-        fn keyboard_type(&self) -> UIKeyboardType { UIKeyboardType::Default }
++        // quiet.md: a digits-only field gets the number pad
++        fn keyboard_type(&self) -> UIKeyboardType { if self.ivars().configuration.borrow().numeric { UIKeyboardType::NumberPad } else { UIKeyboardType::Default } }
+         #[unsafe(method(autocorrectionType))]
+         fn autocorrection_type(&self) -> UITextAutocorrectionType {
+             if self.ivars().configuration.borrow().autocorrect { UITextAutocorrectionType::Yes } else { UITextAutocorrectionType::No }
+@@ -925,6 +926,7 @@ pub(super) mod tests {
+             autocapitalize: Autocapitalize::Sentences,
+             suggestions: true,
+             input_action: TextInputAction::Search,
++            numeric: false,
+         });
+         assert_eq!(view.autocorrectionType(), UITextAutocorrectionType::Yes);
+         assert_eq!(

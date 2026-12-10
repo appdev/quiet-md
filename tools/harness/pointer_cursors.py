@@ -143,7 +143,7 @@ def table():
     lib = work / "table-lib"
     lib.mkdir(exist_ok=True)
     (lib / "preferences.json").write_text(json.dumps({"appearance": "light", "english": False, "seen_version": "9.9.9", "auto_update": False, "quick_hotkey": False}))
-    q = lambda *a: subprocess.run([str(Path(binary).with_name("quiet")), *a], env=dict(os.environ, QUIET_MD_HOME=str(lib)), check=True, capture_output=True)
+    q = lambda *a: subprocess.run([str(Path(binary).with_name("qingyu")), *a], env=dict(os.environ, QUIET_MD_HOME=str(lib)), check=True, capture_output=True)
     q("new", "书单", "--kind", "table", "--fields", "书名,作者")
     q("table", "field", "add", "书单", "状态", "--type", "single_select", "--options", "想读,在读,读完")
     q("table", "field", "add", "书单", "读完", "--type", "checkbox")

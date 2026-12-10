@@ -101,7 +101,7 @@ def trashed(lib):
 # the 笔记 column, added with the CLI (`quiet table field add`) in the library as the app first
 # writes it (the field settings' type list doesn't scroll to 笔记 under a scripted wheel)
 source = run("column", OPEN, source)
-cli = Path(os.environ.get("FDL_BIN") or here.parent.parent / "target" / "release" / "quiet_md").with_name("quiet")
+cli = Path(os.environ.get("FDL_BIN") or here.parent.parent / "target" / "release" / "quiet_md").with_name("qingyu")
 subprocess.run([str(cli), "table", "field", "add", "书单", "读书笔记", "--type", "note", "--after", "作者"], env=dict(os.environ, QUIET_MD_HOME=str(source)), check=True, capture_output=True)
 
 # 0. an empty cell opened: the picker, and nothing made by Esc or a click away; F2 then Enter makes one

@@ -20,7 +20,7 @@ fn library() -> PathBuf {
 }
 
 fn quiet(lib: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_quiet")).env("QUIET_NO_TELEMETRY", "1").arg("--library").arg(lib).args(args).output().unwrap()
+    Command::new(env!("CARGO_BIN_EXE_qingyu")).env("QUIET_NO_TELEMETRY", "1").arg("--library").arg(lib).args(args).output().unwrap()
 }
 
 fn ok(lib: &Path, args: &[&str]) -> String {
@@ -349,7 +349,7 @@ fn rows_are_imported_by_column_name() {
     assert_eq!((col(&t, "书名"), col(&t, "出版社")), (vec!["红楼梦".to_string(), "平凡的世界".into(), "三国演义".into(), "水浒传".into()], vec!["".to_string(), "".into(), "人民文学".into(), "".into()]));
     // JSON rows, and CSV on standard input with a new 单选 option
     ok(&lib, &["table", "import", "书单", "--rows", r#"[{"书名":"西游记","状态":"弃读","_id":"r1"}]"#]);
-    let mut child = Command::new(env!("CARGO_BIN_EXE_quiet")).env("QUIET_NO_TELEMETRY", "1").args(["--library", lib.to_str().unwrap(), "table", "import", "书单", "--csv", "-"]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_qingyu")).env("QUIET_NO_TELEMETRY", "1").args(["--library", lib.to_str().unwrap(), "table", "import", "书单", "--csv", "-"]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
     child.stdin.take().unwrap().write_all("书名\t评分\n聊斋\t8.8\n".as_bytes()).unwrap();
     let o = child.wait_with_output().unwrap();
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
@@ -389,7 +389,7 @@ fn a_file_changed_while_a_script_runs_stops_the_commit() {
     let lib = books();
     let lib_s = lib.to_str().unwrap().to_string();
     // the script reads and edits the table, then waits while the file changes under it
-    let child = Command::new(env!("CARGO_BIN_EXE_quiet")).env("QUIET_NO_TELEMETRY", "1")
+    let child = Command::new(env!("CARGO_BIN_EXE_qingyu")).env("QUIET_NO_TELEMETRY", "1")
         .args(["--library", &lib_s, "run", "-e", "const b = lib.doc('书单'); b.addField('备注', 'text'); const t = Date.now(); while (Date.now() - t < 3000) {}"])
         .stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
     std::thread::sleep(std::time::Duration::from_millis(1000));

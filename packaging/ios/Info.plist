@@ -11,14 +11,14 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>Quiet</string>
+	<string>QingYu</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
 	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
-	<!-- quietmd:// links: the sign-in sheets' return (ios_auth.rs) and `quiet open`'s links. -->
+	<!-- quietmd:// links: `quiet open`'s links. -->
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
@@ -32,12 +32,11 @@
 	</array>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>QingYu connects to an S3 endpoint on your local network when you configure one for note sync.</string>
 	<!-- Only HTTPS and the system's TLS: exempt from export documentation. -->
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
-	<!-- The iOS OAuth client of Google sign-in (no secret), from Config/*.xcconfig; empty: not set up in this build. -->
-	<key>QuietGoogleIOSClientID</key>
-	<string>$(GOOGLE_IOS_CLIENT_ID)</string>
 	<!-- The library in the app's Documents shows in the Files app (On My iPhone › Quiet.md), opened in place. -->
 	<key>UIFileSharingEnabled</key>
 	<true/>
@@ -75,8 +74,8 @@
 		<string>LaunchBackground</string>
 	</dict>
 	<key>CFBundleDisplayName</key>
-	<string>Quiet</string>
-	<!-- The home screen's icon: PNGs `icons.sh` makes from assets/branding/hamster-source.png (no asset catalog in this build). -->
+	<string>QingYu</string>
+	<!-- The home screen's icons: PNGs `icons.sh` makes from the iOS AppIcon artwork. -->
 	<key>CFBundleIcons</key>
 	<dict>
 		<key>CFBundlePrimaryIcon</key>

@@ -1,0 +1,26 @@
+<title>輕羽里的 Markdown</title>
+<p>輕羽原樣讀寫 Markdown：<code>.md</code> 文件始終是 <code>.md</code> 文件，不管它在文檔文件夾里還是電腦上別的地方，其他 Markdown 編輯器照樣能用。想找個真實的文件試試，打開這個文件夾里的 <cite type="doc" href="Markdown 示例.md" file-type="docx">Markdown 示例</cite>。</p>
+<h1>文檔文件夾里的 Markdown</h1><p>文檔文件夾里的每個 <code>.md</code> 文件都會作為文檔顯示在側欄里。要新建一個，在文件夾的“新建”菜單里選“Markdown”。在 設置 › 編輯 的“快捷新建默認類型”里，可以讓 <code>⌘ N</code> 總是新建 Markdown。保持默認的“記住上次”時，在 Obsidian 庫或者 <code>.md</code> 文件佔多數的文件夾里，<code>⌘ N</code> 和快速筆記也會新建 Markdown。</p>
+<h1>電腦上的 Markdown 文件</h1><p>在“文件”菜單中選擇“打開 Markdown 文件…”，或按 <code>⌘ O</code>。在訪達中，也可以用“打開方式 › 輕羽”打開。文件在單獨的窗口裡打開，在原位置編輯：不會複製到文檔文件夾，側欄里只放文件夾。</p>
+<ul><li><b>只提供 Markdown 能表達的內容：</b>Markdown 頁面只提供 Markdown 能保存的功能。顏色、對齊、高亮塊、分欄、公式、按鈕、提醒、倒計時、圖標和封面都不會出現在它的菜單里。</li><li><b>你的格式原樣保留：</b>保存時只重寫你改動過的塊，其他行、空行和 front matter 都保持原樣。</li><li><b>圖片放在文件旁邊：</b>粘貼或插入的圖片會複製到以文件命名的文件夾里，比如 <code>計劃.assets</code>，並用相對路徑鏈接。</li><li><b>標題就是文件名：</b>重命名頁面，就是重命名文件。</li><li><b>外部修改不被覆蓋：</b>如果文件打開期間有其他應用保存了它，輕羽不會覆蓋。</li></ul>
+<p>在條目的“更多”菜單里，可以“導入到文檔庫”（複製一份到文檔文件夾），在訪達中顯示該文件，或“從列表中移除”。從列表中移除不會刪除文件。</p>
+<h1>和 Obsidian 共用一個庫</h1><p>Obsidian 的庫就是一個放 Markdown 文件的文件夾。輕羽可以原位打開它，兩個應用編輯的是同一份文件。在桌面端，打開 設置 › 存儲與同步 › 存儲 › 更改，選中庫文件夾即可；也可以在新建菜單里選 導入 › 從其他應用導入… › Obsidian，再選“原位打開（推薦）”。想要一份互不影響的副本，就選“導入一份副本”。</p>
+<ul><li><b>沒改的不動：</b>沒改過的文件不會被重寫；改過的文件里，沒改的行原樣保留。</li><li><b>附件放進庫的附件文件夾：</b>在庫里的筆記中粘貼或插入圖片和文件，保存時會複製到 Obsidian 設置的附件文件夾（“文件與鏈接”里的附件存放位置）。粘貼的截圖命名為 <code>Pasted image 20261203101500</code> 這樣的名字，鏈接按庫的設置寫成 <code>![[…]]</code> 或 <code>![](…)</code>。</li><li><b>新建的是 Markdown：</b>在庫里按 <code>⌘ N</code> 或記快速筆記，新建的是 <code>.md</code> 文件。只有把“快捷新建默認類型”固定為“文檔”時才不是。</li><li><b>改名時鏈接跟著改：</b>重命名或移動一篇筆記，其他筆記里指向它的 <code>[[…]]</code> 鏈接和 <code>![[…]]</code> 嵌入會一起更新，和 Obsidian 一樣。如果在 Obsidian 里關掉了自動更新內部鏈接，輕羽也不改。</li><li><b>輕羽的文件放在 <code>.quiet</code> 里：</b>輕羽會在庫里建一個隱藏的 <code>.quiet</code> 文件夾，存放置頂、排序、歷史版本和回收站。裡面自帶一個 <code>.gitignore</code>，庫用 Git 同步時，只屬於這台電腦的文件（比如歷史版本）不會被提交。<code>.obsidian</code> 文件夾輕羽只讀不改。</li></ul>
+<callout emoji="🧭" background-color="light-gray"><p>輕羽還不認識的 Obsidian 寫法，比如 <code>==高亮==</code>、<code>#標籤</code>、<code>%%注釋%%</code> 和筆記嵌入，會顯示為普通文字，文件里原樣保留。</p></callout>
+<h1>Markdown 頁面能寫甚麼</h1><p>Markdown 本身包括標題、段落、粗體斜體、列表、引用、代碼、鏈接和圖片。輕羽還讀寫幾種常見的擴展和約定，分別是：</p>
+<table><colgroup><col width="230"/><col width="460"/></colgroup><thead><tr><th><p>內容</p></th><th><p>來源</p></th></tr></thead><tbody>
+<tr><td><p>標題、列表、引用、代碼塊、鏈接、圖片、粗體和斜體</p></td><td><p>標準 Markdown（CommonMark）</p></td></tr>
+<tr><td><p>表格、任務列表、刪除線</p></td><td><p>GFM，即 GitHub 帶火的擴展語法</p></td></tr>
+<tr><td><p>front matter</p></td><td><p>一種約定：文件開頭兩行 <code>---</code> 之間的 YAML。輕羽把它顯示為標題下方的屬性，可以編輯、添加、刪除，沒改的部分原樣保留。</p></td></tr>
+<tr><td><p>公式</p></td><td><p>一種約定：寫在 <code>$</code> 或 <code>$$</code> 之間的 LaTeX</p></td></tr>
+<tr><td><p>Mermaid 圖表</p></td><td><p>一種約定：語言寫成 <code>mermaid</code> 的代碼塊。輕羽會把它畫成圖（和 GitHub、Obsidian 一樣）；文件里仍是標準代碼塊，在不支持的編輯器里顯示為代碼。</p></td></tr>
+</tbody></table>
+<h1>在任何頁面里打 Markdown</h1><p>不管是不是 Markdown 頁面，輸入下面這些標記都會即時排版。除非另有說明，都是在行首輸入標記再加一個空格。</p>
+<table><colgroup><col width="310"/><col width="380"/></colgroup><tbody>
+<tr><td><p><code>#</code> 到 <code>#########</code></p></td><td><p>一級到九級標題</p></td></tr><tr><td><p><code>-</code>、<code>*</code> 或 <code>+</code></p></td><td><p>無序列表</p></td></tr><tr><td><p><code>1.</code></p></td><td><p>有序列表；<code>5.</code> 從 5 開始編號</p></td></tr><tr><td><p><code>[]</code></p></td><td><p>任務</p></td></tr><tr><td><p><code>&gt;</code></p></td><td><p>引用</p></td></tr><tr><td><p><code>```</code> 或 <code>```python</code></p></td><td><p>代碼塊，按空格或回車生效</p></td></tr><tr><td><p><code>---</code></p></td><td><p>分隔線，輸入第三個短橫線時立即生效</p></td></tr><tr><td><p><code>**粗體**</code>、<code>*斜體*</code>、<code>~~刪除線~~</code>、<code>`代碼`</code></p></td><td><p>文字樣式，輸入結尾標記時生效</p></td></tr><tr><td><p><code>$E=mc^2$</code></p></td><td><p>行內公式 <latex>E=mc^2</latex></p></td></tr>
+</tbody></table>
+<h2>全角寫法</h2><p>用中文輸入法時不用切換到半角：<code>＃</code>、<code>－</code>、<code>＋</code>、<code>＊</code>、<code>＞</code>、<code>》</code>、<code>｜</code> 和 <code>1．</code>、<code>1。</code> 與對應的半角符號效果相同；<code>——</code> 變成無序列表，<code>【】</code> 變成任務，<code>···</code> 或 <code>｀｀｀</code> 變成代碼塊；在空行輸入 <code>、</code> 會打開斜槓菜單。</p>
+<p>轉換後立刻按 <code>⌘ Z</code>，可以撤銷轉換、保留原樣輸入的字符。</p>
+<h1>導出為 Markdown</h1><p>任何文檔都能導出成 Markdown：打開文檔的“更多”菜單，或右鍵點擊側欄中的條目，選擇下載格式。</p><grid><column width-ratio="0.5"><h3>僅文本</h3><p>導出單個 Markdown 文件，不複製圖片和附件。</p></column><column width-ratio="0.5"><h3>所有內容</h3><p>導出 Markdown 文件和一個資源文件夾。圖片和附件以相對路徑鏈接。</p></column></grid><h1>轉換格式</h1><p>想把文檔徹底變成 Markdown 文件，或把 Markdown 文件變成輕羽文檔，在側欄右鍵點擊它，選擇“轉換為 Markdown”或“轉換為輕羽文檔”。它的位置、置頂和歷史版本都保留，指向它的鏈接會跟著新文件走。另一種格式存不下的內容（比如顏色、分欄）會先列出來，確認後再轉換。原文件會移到回收站。</p>
+<p>有些富文本排版在 Markdown 中沒有完全對應的寫法：</p><table><colgroup><col width="220"/><col width="470"/></colgroup><tbody><tr><td><p>高亮塊</p></td><td><p>以高亮塊圖標開頭的引用</p></td></tr><tr><td><p>公式</p></td><td><p>用美元符號包裹的 LaTeX</p></td></tr><tr><td><p>表格</p></td><td><p>用竪線分隔的表格；單元格中的多個段落用換行分隔</p></td></tr><tr><td><p>分欄</p></td><td><p>各欄內容依次排列，而不是並排</p></td></tr><tr><td><p>顏色和精細排版</p></td><td><p>無法全部保留；在意外觀時，請導出 PDF</p></td></tr></tbody></table>
+<hr/><p>下一篇：<cite type="doc" href="../畫板/畫板：圖表與草圖.xml" file-type="docx">畫板：圖表與草圖</cite>。</p>

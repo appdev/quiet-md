@@ -2,9 +2,6 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<!-- Sign in with Apple (App Review 4.8): the App ID needs the capability (USER-CHECKLIST.md). -->
-	<key>com.apple.developer.applesignin</key>
-	<array><string>Default</string></array>
 	<key>keychain-access-groups</key>
 	<array><string>$(AppIdentifierPrefix)com.s1dashu.quietmd</string></array>
 </dict>

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Make the guides' 数据表 files with the quiet CLI, in English and Chinese.
+"""Make the guides' 数据表 files with the qingyu CLI, in English and Chinese.
 
-usage: python3 shared-mock/guides/tables.py path/to/quiet
+usage: python3 shared-mock/guides/tables.py path/to/qingyu
 
   src/07a-reading-list.sqlite, src/zh/07a-reading-list.sqlite
       the example: 20 books, one field of each type a 数据表 offers (关联 and

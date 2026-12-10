@@ -27,6 +27,8 @@ pub struct DocRef {
     pub glyph: Option<&'static str>,
     pub modified: u64,
     pub opened: u64,
+    /// Its 属性 aliases: @ finds it by them too.
+    pub aliases: Vec<String>,
 }
 
 /// A document linking here, with the paragraphs that do.
@@ -251,7 +253,7 @@ impl Editor {
         if q.is_empty() {
             out.sort_by(|a, b| b.opened.cmp(&a.opened).then(b.modified.cmp(&a.modified)));
         } else {
-            out.retain(|d| { let t = display_title(&d.title); t.to_lowercase().contains(&q) || fdl_core::spell::matches(&t, &q) });
+            out.retain(|d| { let t = display_title(&d.title); t.to_lowercase().contains(&q) || fdl_core::spell::matches(&t, &q) || d.aliases.iter().any(|a| a.to_lowercase().contains(&q)) });
             out.sort_by_key(|e| std::cmp::Reverse(e.modified));
         }
         out.truncate(20);

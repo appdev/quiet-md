@@ -1,6 +1,6 @@
 # Third-party components and assets
 
-Quiet is distributed under the [MIT license](LICENSE). The following third-party code and assets ship with the application.
+QingYu is distributed under the [MIT license](LICENSE). The following third-party code and assets ship with the application.
 
 ## Rust dependencies
 
@@ -13,6 +13,8 @@ GPUI and its Zed dependencies (the `gpui*`, `collections`, `refineable`, `derive
 `xim-ctext` is vendored in `vendor/xim-ctext` with a rewritten decoder. It comes from [xim-rs](https://github.com/Riey/xim-rs) under MIT, and the license is in `vendor/xim-ctext/LICENSE`.
 
 `gpui_android` (the Android backend for GPUI) is vendored in `vendor/gpui_android`, adapted from [holool/gpui_android](https://github.com/holool/gpui_android) (Copyright 2026 Holool) under Apache-2.0; the license and NOTICE are beside it, and the local changes are listed in its README and marked with `quiet.md:` comments.
+
+Android device-link scanning uses [ZXing Android Embedded](https://github.com/journeyapps/zxing-android-embedded) 4.3.0 and ZXing core, both under Apache-2.0.
 
 `pele-rs` is vendored unchanged in `vendor/pele-rs`; see [Mermaid renderer](#mermaid-renderer).
 
@@ -814,7 +816,7 @@ GPUI and its Zed dependencies (the `gpui*`, `collections`, `refineable`, `derive
 
 ## Ported source
 
-The whiteboard (`crates/core/src/board/` and `src/board/`) ports code from the projects below to Rust. Each file identifies its upstream source.
+The whiteboard (`crates/document/src/board/`, `crates/core/src/board/` and `src/board/`) ports code from the projects below to Rust. Each file identifies its upstream source.
 
 | Project | Version | License | Port |
 |---|---|---|---|
@@ -897,14 +899,17 @@ Upstream distributes the Excalidraw board fonts as WOFF2 subsets by Unicode rang
 |---|---|
 | `assets/editor-icons/` (177 editor and document icons) | 29 icons, the block types (block handle, slash menu, 转换为), the colour pickers' `palette`, 评论's `comment` and the table menu's four insert-row/column glyphs, are Nucleo UI Outline 18 (see the adjacent `LICENSE-nucleo`), under the same commercial Nucleo license as `assets/icons/` and **likewise excluded from the MIT license**; 19 of them are Nucleo icons not used elsewhere, which brings the project to 96 distinct Nucleo icons of the 100 the license allows. 60 are from Lucide (ISC, see the adjacent `LICENSE-lucide`): 54 unchanged, 6 adapted or from an earlier Lucide version. The other 89 were drawn by the project (MIT): `callout`, `divider`, `board` and `doc-table` to the Nucleo-matching rules in docs/ICONS.md, each opening with a comment saying so, the rest to Lucide's 24 px grid and 2 px stroke. Each icon’s source is listed in [docs/ICONS.md](docs/ICONS.md). |
 | `assets/icons/` (86 interface icons, including `doc-md.svg`, which adds MD lettering to a Nucleo icon, and the insert menu’s `whiteboard.svg` from Nucleo UI Essential Outline 18 under the same license) | Nucleo UI Outline / Fill 18; 86 files drawing on 77 distinct Nucleo icons, each listed with its Nucleo name in [docs/ICONS.md](docs/ICONS.md). The project holds a commercial license permitting up to 100 icons in an open-source project. **These icons are excluded from the MIT license.** If you fork the project, verify your own license coverage or replace the icons. You may not extract them to create an icon library or pack. See the [Nucleo license](https://nucleoapp.com/license). |
-| `assets/icons/folder.svg`, `assets/icons/folder-open.svg`, `assets/icons/disclosure.svg`, `assets/icons/import.svg`, `assets/icons/globe.svg`, `assets/icons/doc-table.svg`, `assets/icons/board.svg`, `assets/icons/doc-blocks.svg`, `assets/icons/diamond.svg`, `assets/icons/view-masonry.svg`, and the ten data-table field-type icons `assets/icons/ft-*.svg` (`ft-attach`, `ft-check`, `ft-date`, `ft-link`, `ft-lock`, `ft-multi`, `ft-number`, `ft-person`, `ft-select`, `ft-text`), the sync status's spinning ring `assets/icons/sync-ring.svg`, the web account row's `assets/icons/chevrons-up-down.svg`, 用邮箱登录's envelope `assets/icons/mail.svg`, and the header's Restart to update arrow `assets/icons/update-arrow.svg` | Drawn by the project and distributed under MIT; each SVG opens with a comment saying so. These 24 are counted separately from the 86 Nucleo icons. |
+| `assets/icons/folder.svg`, `assets/icons/folder-open.svg`, `assets/icons/disclosure.svg`, `assets/icons/import.svg`, `assets/icons/globe.svg`, `assets/icons/doc-table.svg`, `assets/icons/board.svg`, `assets/icons/doc-blocks.svg`, `assets/icons/diamond.svg`, `assets/icons/view-masonry.svg`, and the ten data-table field-type icons `assets/icons/ft-*.svg` (`ft-attach`, `ft-check`, `ft-date`, `ft-link`, `ft-lock`, `ft-multi`, `ft-number`, `ft-person`, `ft-select`, `ft-text`), the sync status's spinning ring `assets/icons/sync-ring.svg`, the web account row's `assets/icons/chevrons-up-down.svg`, 用邮箱登录's envelope `assets/icons/mail.svg`, the header's Restart to update arrow `assets/icons/update-arrow.svg`, and the S3 form's `assets/icons/eye-off.svg` | Drawn by the project and distributed under MIT; each SVG opens with a comment saying so. These 25 are counted separately from the 86 Nucleo icons. |
 | `assets/icons/excalidraw/` (96 board icons; the property panel and its pickers draw with them, showing what each option draws on the canvas; the toolbar, menus and footer use the Nucleo icons in `assets/icons/`) | From Excalidraw `packages/excalidraw/components/icons.tsx` at 3a317b5 (MIT, © Excalidraw), mostly adapted from tabler-icons (MIT, © Paweł Kuna). SVG headers identify upstream icons. Rendering preserves the upstream SVG except for replacing `var(--icon-fill-color)` with `currentColor`, converting root CSS rotation to an SVG transform, and masking the white group/ungroup handles for monochrome drawing. These are separate from the Nucleo set. |
+| `assets/icons/qr-code.svg`, `assets/icons/server.svg` (2 mobile sync icons) | Drawn by the project under MIT. |
 | `assets/branding/app-icon.png`, `assets/branding/app-icon-dev.png` | Owned by the project. The preview icon has a dev ribbon generated by `tools/branding/dev_icon.py`. |
 | `assets/branding/google-g.svg` (the iOS app's 用 Google 登录 button) | Google's "G" logo, a trademark of Google LLC, used as its Sign in with Google branding guidelines ask for the button. Not covered by this project's license. |
 
 ## Covers and illustrations
 
 The 26 covers and their thumbnails in `assets/covers/` and the project-drawn illustrations in `assets/illus/` (four empty-state illustrations, and under `kinds/` the five colored kind icons of the New menu) are distributed under MIT.
+
+The four picture-sharing backgrounds in `assets/note-picture/` come from the MiaoYanEditor edition of QingYu, unchanged. © 2026 Emil Wagman, [MIT license](assets/note-picture/LICENSE.txt).
 
 ## Built-in theme values
 

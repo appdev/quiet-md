@@ -1,4 +1,4 @@
-//! `quiet run`: a script in QuickJS against the `lib` API (prelude.js).
+//! `qingyu run`: a script in QuickJS against the `lib` API (prelude.js).
 //! The engine has no files, network or processes: the library is reached
 //! only through the session, so a script can do no more than the commands
 //! can. Time and memory are capped; a failure leaves the session uncommitted.

@@ -3,11 +3,11 @@
 Water is H<sub>2</sub>O and x<sup>2</sup> grows; <mark>marked</mark> and <span style="color:red">red</span>. Z
 <u>Underlined</u> text and ~single tilde~ and ~~struck~~. Z
 
-<div class="garden"> Z
-A block of HTML. Z
+<div class="garden">
+A block of HTML.
 </div> Z
 
-<details> Z
+<details>
 <summary>More</summary> Z
 
 Hidden details. Z

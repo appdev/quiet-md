@@ -327,6 +327,8 @@ impl Workspace {
                 .description(crate::settings::tr("当前版本保持原样", "The current version stays as it was")), cx);
             return;
         }
+        #[cfg(not(target_family = "wasm"))]
+        if !table { crate::docshare::queue_web_share_update(&self.store, &id, &doc, cx); }
         if table && let Some(p) = self.store.file_path(&id) { crate::table::reload(&p, cx); }
         if let Some(ed) = &self.editor {
             ed.update(cx, |e, cx| { if e.table_file { e.reset_tables(); } e.receive_document(&Core::new(doc), cx) });
@@ -574,8 +576,8 @@ impl Workspace {
         };
         let act = |id: &'static str, text: &'static str| Button::ghost(id).label(text);
         let footer = div().flex_none().border_t_1().border_color(Theme::line_divider()).p(px(12.)).flex().items_center().gap(px(4.))
-            .child(Button::outline("history-snapshot").sized(ButtonSize::Tool).label(crate::settings::tr("保存当前版本", "Save a version"))
-                .on_click(cx.listener(|w, _, window, cx| w.save_version_now(window, cx))))
+            .when(self.store.keeps_history(), |d| d.child(Button::outline("history-snapshot").sized(ButtonSize::Tool).label(crate::settings::tr("保存当前版本", "Save a version"))
+                .on_click(cx.listener(|w, _, window, cx| w.save_version_now(window, cx)))))
             .child(div().flex_1())
             // these act on the version being previewed: shown only while there is one
             .when(has_sel && !cloud_sel, |d| d

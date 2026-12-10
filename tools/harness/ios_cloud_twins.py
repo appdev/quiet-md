@@ -39,7 +39,7 @@ ap = argparse.ArgumentParser()
 ap.add_argument("cases", nargs="*", default=["same", "differs"])
 ap.add_argument("--device", default="iPhone 17 Pro")
 ap.add_argument("--bin", default=str(repo / "target" / "aarch64-apple-ios-sim" / "debug" / "quiet_md"))
-ap.add_argument("--cli", default=str(repo / "target" / "release" / "quiet"))
+ap.add_argument("--cli", default=str(repo / "target" / "release" / "qingyu"))
 args = ap.parse_args()
 
 

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Upload release packages to the download.quiet.md R2 bucket: an immutable copy under v<version>/ and the
+# Upload release packages to QingYu's configured bucket: an immutable copy under v<version>/ and the
 # fixed latest/ link the site and README point at. Pass any of the packages (Android's APK too), e.g. a Mac's DMG and ZIP and the installer:
 #   scripts/publish-downloads.sh dist-release.XXXX/quiet-md-0.1.2-macos-arm64.{dmg,zip} dist/windows/signed/quiet-md-0.1.2-windows-x64-setup.exe
 # On macOS the DMG is the download (latest/quiet-md-macos-<arch>.dmg) and the ZIP the updater's package: only the
@@ -19,16 +19,17 @@ set -euo pipefail
 export PYTHONIOENCODING=utf-8
 cd "$(dirname "$0")/.."
 [ $# -ge 1 ] || { sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 1; }
-bucket=quiet-md-downloads
-host=https://download.quiet.md
+bucket=${QINGYU_DOWNLOAD_BUCKET:?Set QINGYU_DOWNLOAD_BUCKET to the bucket serving download.qynotes.com/quiet-md}
+[ "$bucket" != quiet-md-downloads ] || { echo "Use a QingYu-owned bucket." >&2; exit 1; }
+host=https://download.qynotes.com/quiet-md
 wrangler=${WRANGLER:-npx -y wrangler@4}
 key=${MINISIGN_KEY:-$HOME/.minisign/quiet-md.key}
-pub=packaging/update-key.pub
+pub=${QINGYU_UPDATE_PUBKEY_FILE:?Set QINGYU_UPDATE_PUBKEY_FILE to the QingYu release public-key file}
 expected=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 
 put() {  # key file content-type cache-control [content-disposition]
-  local cmd=($wrangler r2 object put "$bucket/$1" --file "$2" --remote --content-type "$3" --cache-control "$4")
+  local cmd=($wrangler r2 object put "$bucket/quiet-md/$1" --file "$2" --remote --content-type "$3" --cache-control "$4")
   [ -n "${5:-}" ] && cmd+=(--content-disposition "$5")
   if [ -n "${DRY_RUN:-}" ]; then printf '%q ' "${cmd[@]}"; echo; else "${cmd[@]}" >/dev/null; fi
 }

@@ -18,6 +18,7 @@ unzip -q "$zip" -d "$place"
 # The zip keeps the bundle's name from before 0.2.1 (Quiet.app since): older updaters look for it.
 app="$place/quiet.md.app"
 codesign --verify --deep --strict "$app"
+QUIET_NO_TELEMETRY=1 "$app/Contents/MacOS/qingyu" --version | grep -q '^qingyu '
 # A notarized package also passes Gatekeeper as downloaded.
 if codesign -dv "$app" 2>&1 | grep -q '^TeamIdentifier=[A-Z0-9]'; then
   spctl --assess --type execute "$app"

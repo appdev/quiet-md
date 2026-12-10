@@ -119,6 +119,33 @@ impl Core {
         out
     }
 
+    /// 转为公式 on selected cells: each paragraph's words in them become one inline equation of
+    /// them, cell by cell (Feishu's), as one undo step; a code block, a blank line and one holding an
+    /// inline object are left. Returns how many were turned.
+    pub fn cells_to_equations(&mut self) -> usize {
+        let ids: Vec<BlockId> = self.cell_text_blocks().into_iter().filter(|id| {
+            !self.is_code(*id) && self.text_of(*id).is_some_and(|t| !t.text.trim().is_empty() && t.runs.iter().all(|r| r.marks.inline.is_none()))
+        }).collect();
+        if ids.is_empty() { return 0 }
+        self.checkpoint(EditKind::Other);
+        self.break_coalescing();
+        for id in &ids {
+            let Some(t) = self.text_of(*id) else { continue };
+            let mut marks = t.runs.first().map(|r| r.marks.clone()).unwrap_or_default();
+            marks.code = false;
+            marks.link = None;
+            marks.inline = Some(crate::docxml::to_inline(InlineKind::Equation(t.plain_text())));
+            let n = t.len();
+            let mut ins = RichText::default();
+            ins.push(super::core::EQUATION, marks);
+            if let Some(t) = self.text_mut(*id) { t.replace(0..n, &ins); }
+        }
+        for p in [&mut self.sel.anchor, &mut self.sel.head] {
+            if ids.contains(&p.block) { p.offset = p.offset.min(super::core::EQUATION.len()); }
+        }
+        ids.len()
+    }
+
     /// The selected cells as (row, column) origins.
     pub fn selected_cells(&self) -> Vec<(usize, usize)> {
         self.cell_range().and_then(|(id, r)| Some(self.table(id)?.cells_in(r))).unwrap_or_default()

@@ -1,0 +1,935 @@
+Metal and WGPU snapshot the scene up to each backdrop quad on the GPU before drawing foreground controls. `Background::backdrop_blur(tint, solid)` keeps the tint over the top `solid` fraction and eases it out below; the blur is strongest at the top, falls to 40% at `solid` and clears with the tint. WGPU keeps its opaque-quad pass within each interval between snapshots so later controls stay out of the blur. Frames without blur retain the direct render path.
+
+diff --git a/crates/gpui/src/color.rs b/crates/gpui/src/color.rs
+index 3bd893f99357051e1936f52e22c4c40d6dd24887..ac8f195db3a71d8d992bf874a5309426699589ea 100644
+--- a/crates/gpui/src/color.rs
++++ b/crates/gpui/src/color.rs
+@@ -747,6 +747,7 @@ pub(crate) enum BackgroundTag {
+     LinearGradient = 1,
+     PatternSlash = 2,
+     Checkerboard = 3,
++    BackdropBlur = 4,
+ }
+ 
+ /// A color space for color interpolation.
+@@ -805,6 +806,7 @@ impl std::fmt::Debug for Background {
+                 "Checkerboard({:?}, {})",
+                 self.solid, self.gradient_angle_or_pattern_height
+             ),
++            BackgroundTag::BackdropBlur => write!(f, "BackdropBlur"),
+         }
+     }
+ }
+@@ -908,6 +910,20 @@ impl LinearColorStop {
+ }
+ 
+ impl Background {
++    /// Blur and tint previously painted content. The top `solid` of the height (0 to 1) is
++    /// fully frosted; below it the blur and the tint ease out together to the crisp scene.
++    pub fn backdrop_blur(tint: Hsla, solid: f32) -> Self {
++        Self {
++            tag: BackgroundTag::BackdropBlur,
++            solid: white(),
++            colors: [linear_color_stop(tint, 0.), linear_color_stop(Hsla::default(), solid.clamp(0., 0.98))],
++            ..Self::default()
++        }
++    }
++
++    /// Whether this background needs the renderer to sample earlier paint.
++    pub fn is_backdrop_blur(&self) -> bool { self.tag == BackgroundTag::BackdropBlur }
++
+     /// Returns the solid color if this is a solid background, None otherwise.
+     pub fn as_solid(&self) -> Option<Hsla> {
+         if self.tag == BackgroundTag::Solid {
+@@ -929,10 +945,10 @@ impl Background {
+     pub fn opacity(&self, factor: f32) -> Self {
+         let mut background = *self;
+         background.solid = background.solid.opacity(factor);
+-        background.colors = [
+-            self.colors[0].opacity(factor),
+-            self.colors[1].opacity(factor),
+-        ];
++        // The backdrop shader uses solid.a for the opacity of the whole effect.
++        if !self.is_backdrop_blur() {
++            background.colors = [self.colors[0].opacity(factor), self.colors[1].opacity(factor)];
++        }
+         background
+     }
+ 
+@@ -943,6 +959,7 @@ impl Background {
+             BackgroundTag::LinearGradient => self.colors.iter().all(|c| c.color.is_transparent()),
+             BackgroundTag::PatternSlash => self.solid.is_transparent(),
+             BackgroundTag::Checkerboard => self.solid.is_transparent(),
++            BackgroundTag::BackdropBlur => self.solid.is_transparent(),
+         }
+     }
+ }
+diff --git a/crates/gpui/src/scene.rs b/crates/gpui/src/scene.rs
+index b2104e5402a50562c3528ba735f8f72847f96e2d..287093b624e2354927b214a04134360092be5a48 100644
+--- a/crates/gpui/src/scene.rs
++++ b/crates/gpui/src/scene.rs
+@@ -751,6 +751,15 @@ pub struct Quad {
+     pub border_widths: Edges<ScaledPixels>,
+ }
+ 
++impl Quad {
++    /// Rows of the viewport to copy before painting this backdrop quad.
++    pub fn backdrop_rows(&self, height: u32) -> Range<u32> {
++        let top = (self.bounds.top().0.floor() as u32).min(height);
++        let bottom = (self.bounds.bottom().0.ceil() as u32).min(height);
++        top..bottom
++    }
++}
++
+ impl From<Quad> for Primitive {
+     fn from(quad: Quad) -> Self {
+         Primitive::Quad(quad)
+diff --git a/crates/gpui/src/style.rs b/crates/gpui/src/style.rs
+index 0de2ee7dcedf980c553da34cb21b444388ee048b..9810bc3539859d4c501de00a72b1880891279ad4 100644
+--- a/crates/gpui/src/style.rs
++++ b/crates/gpui/src/style.rs
+@@ -720,7 +720,8 @@ impl Style {
+                 Some(color) => match color.tag {
+                     BackgroundTag::Solid
+                     | BackgroundTag::PatternSlash
+-                    | BackgroundTag::Checkerboard => color.solid,
++                    | BackgroundTag::Checkerboard
++                    | BackgroundTag::BackdropBlur => color.solid,
+ 
+                     BackgroundTag::LinearGradient => color
+                         .colors
+diff --git a/crates/gpui_apple/src/metal_renderer.rs b/crates/gpui_apple/src/metal_renderer.rs
+index 69de435fc3b53b5fe84cd50f118c82fd4c25007a..b4087d6c0f669b78e20c0a55b7a1880eda574c36 100644
+--- a/crates/gpui_apple/src/metal_renderer.rs
++++ b/crates/gpui_apple/src/metal_renderer.rs
+@@ -132,6 +132,12 @@ pub struct MetalRenderer {
+     shadows_pipeline_state: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
+     quads_pipeline_state: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
+     opaque_quads_pipeline_state: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
++    backdrop_pipeline_state: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
++    backdrop_kawase_down_state: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
++    backdrop_kawase_up_state: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
++    backdrop_present_state: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
++    /// [color, snapshot (1x), half (1/2), quarter (1/4), eighth (1/8), sixteenth (1/16), up_eighth (1/8), up_quarter (1/4)]
++    backdrop_textures: Option<[Retained<ProtocolObject<dyn MTLTexture>>; 8]>,
+     underlines_pipeline_state: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
+     monochrome_sprites_pipeline_state: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
+     polychrome_sprites_pipeline_state: Retained<ProtocolObject<dyn MTLRenderPipelineState>>,
+@@ -377,7 +383,6 @@ impl MetalRenderer {
+         let core_video_texture_cache = unsafe { CFRetained::from_raw(cache) };
+ 
+         Ok(Self {
+-            device,
+             layer,
+             presents_with_transaction: false,
+             display_link_mode: DisplayLinkMode::Detached,
+@@ -389,6 +394,12 @@ impl MetalRenderer {
+             shadows_pipeline_state,
+             quads_pipeline_state,
+             opaque_quads_pipeline_state,
++            backdrop_pipeline_state: build_pipeline_state(&device, &library, "backdrop", "quad_vertex", "backdrop_fragment", MTLPixelFormat::BGRA8Unorm, false)?,
++            backdrop_kawase_down_state: build_pipeline_state(&device, &library, "backdrop_kawase_down", "backdrop_present_vertex", "backdrop_kawase_down_fragment", MTLPixelFormat::BGRA8Unorm, false)?,
++            backdrop_kawase_up_state: build_pipeline_state(&device, &library, "backdrop_kawase_up", "backdrop_present_vertex", "backdrop_kawase_up_fragment", MTLPixelFormat::BGRA8Unorm, false)?,
++            backdrop_present_state: build_pipeline_state(&device, &library, "backdrop_present", "backdrop_present_vertex", "backdrop_present_fragment", MTLPixelFormat::BGRA8Unorm, false)?,
++            backdrop_textures: None,
++            device,
+             underlines_pipeline_state,
+             monochrome_sprites_pipeline_state,
+             polychrome_sprites_pipeline_state,
+@@ -744,37 +755,28 @@ impl MetalRenderer {
+             .commandBuffer()
+             .context("creating command buffer")?;
+         let alpha = if self.opaque { 1. } else { 0. };
++        let mut backdrops = scene.quads.iter().enumerate()
++            .filter_map(|(i, quad)| quad.background.is_backdrop_blur().then_some(i)).peekable();
++        let textures = if backdrops.peek().is_some() {
++            let strip_height = backdrops.clone().map(|i| scene.quads[i].backdrop_rows(texture.height() as u32).len()).max().unwrap_or(0).max(1);
++            Some(self.backdrop_textures_matching(texture, strip_height)?)
++        } else { None };
++        let color = textures.as_ref().map_or(texture, |textures| &*textures[0]);
+         let depth_texture = self.depth_texture_matching(texture)?;
+-
+-        let command_encoder = new_command_encoder_for_texture(
+-            &command_buffer,
+-            texture,
+-            &depth_texture,
+-            viewport_size,
+-            MTLClearColor {
+-                red: 0.,
+-                green: 0.,
+-                blue: 0.,
+-                alpha,
+-            },
+-        )?;
++        let clear = MTLClearColor { red: 0., green: 0., blue: 0., alpha };
+         let depth_scale = quad_depth_scale(scene.quads.len());
+-        // SAFETY: Metal copies both values, which match every vertex shader's
+-        // `GlobalInputIndex_ViewportSize` and `GlobalInputIndex_DepthScale` arguments.
+-        unsafe {
+-            command_encoder.setVertexBytes_length_atIndex(
+-                ptr::NonNull::from(&viewport_size).cast(),
+-                mem::size_of_val(&viewport_size),
+-                GlobalInputIndex::ViewportSize as usize,
+-            );
+-            command_encoder.setVertexBytes_length_atIndex(
+-                ptr::NonNull::from(&depth_scale).cast(),
+-                mem::size_of_val(&depth_scale),
+-                GlobalInputIndex::DepthScale as usize,
+-            );
+-        }
++        let pass = |load| {
++            let encoder = new_command_encoder_for_texture(&command_buffer, color, &depth_texture, viewport_size, clear, load)?;
++            // SAFETY: Metal copies the values, which match the shaders' argument layouts.
++            unsafe {
++                encoder.setVertexBytes_length_atIndex(ptr::NonNull::from(&viewport_size).cast(), mem::size_of_val(&viewport_size), GlobalInputIndex::ViewportSize as usize);
++                encoder.setVertexBytes_length_atIndex(ptr::NonNull::from(&depth_scale).cast(), mem::size_of_val(&depth_scale), GlobalInputIndex::DepthScale as usize);
++            }
++            Ok::<_, anyhow::Error>(encoder)
++        };
++        let mut command_encoder = pass(MTLLoadAction::Clear)?;
+ 
+-        self.draw_opaque_quads(scene.quads.len(), instance_bindings, &command_encoder);
++        self.draw_opaque_quads(0..backdrops.peek().copied().unwrap_or(scene.quads.len()), instance_bindings, &command_encoder);
+         command_encoder.setDepthStencilState(Some(&self.depth_test_state));
+ 
+         let mut quad_cursor: u32 = 0;
+@@ -801,8 +803,41 @@ impl MetalRenderer {
+                 PrimitiveBatch::Shadows(range) => {
+                     self.draw_shadows(range, instance_bindings, &command_encoder)
+                 }
+-                PrimitiveBatch::Quads(range) => {
++                PrimitiveBatch::Quads(mut range) => {
+                     quad_cursor += range.len() as u32;
++                    while let Some(&i) = backdrops.peek().filter(|&&i| range.contains(&i)) {
++                        let btex = textures.as_ref().expect("backdrop textures");
++                        let snapshot = &btex[1];
++                        let half = &btex[2];
++                        let quarter = &btex[3];
++                        let eighth = &btex[4];
++                        let sixteenth = &btex[5];
++                        let up_eighth = &btex[6];
++                        let far = &btex[7];
++                        self.draw_quads(range.start..i, instance_bindings, &command_encoder);
++                        command_encoder.endEncoding();
++                        Self::copy_backdrop(&command_buffer, &scene.quads[i], color, snapshot)?;
++                        // 4-level Dual Kawase pyramid: 1x -> 1/2 -> 1/4 -> 1/8 -> 1/16 -> up 1/8 -> up 1/4
++                        // Gives true ~20-24pt Retina frosted glass blur; mid uses quarter (1/4), far uses up_quarter.
++                        Self::run_backdrop_pass(&command_buffer, &self.backdrop_kawase_down_state, snapshot, half)?;
++                        Self::run_backdrop_pass(&command_buffer, &self.backdrop_kawase_down_state, half, quarter)?;
++                        Self::run_backdrop_pass(&command_buffer, &self.backdrop_kawase_down_state, quarter, eighth)?;
++                        Self::run_backdrop_pass(&command_buffer, &self.backdrop_kawase_down_state, eighth, sixteenth)?;
++                        Self::run_backdrop_pass(&command_buffer, &self.backdrop_kawase_up_state, sixteenth, up_eighth)?;
++                        Self::run_backdrop_pass(&command_buffer, &self.backdrop_kawase_up_state, up_eighth, far)?;
++                        command_encoder = pass(MTLLoadAction::Load)?;
++                        command_encoder.setRenderPipelineState(&self.backdrop_pipeline_state);
++                        unsafe {
++                            command_encoder.setFragmentTexture_atIndex(Some(snapshot), 0);
++                            command_encoder.setFragmentTexture_atIndex(Some(quarter), 1);
++                            command_encoder.setFragmentTexture_atIndex(Some(far), 2);
++                        }
++                        Self::encode_quads(i..i + 1, instance_bindings, &command_encoder);
++                        backdrops.next();
++                        range.start = i + 1;
++                        self.draw_opaque_quads(range.start..backdrops.peek().copied().unwrap_or(scene.quads.len()), instance_bindings, &command_encoder);
++                        command_encoder.setDepthStencilState(Some(&self.depth_test_state));
++                    }
+                     self.draw_quads(range, instance_bindings, &command_encoder)
+                 }
+                 PrimitiveBatch::Paths(range) => {
+@@ -852,9 +887,108 @@ impl MetalRenderer {
+ 
+         command_encoder.endEncoding();
+ 
++        if textures.is_some() {
++            let present = new_command_encoder_for_texture(&command_buffer, texture, &depth_texture, viewport_size, clear, MTLLoadAction::DontCare)?;
++            present.setRenderPipelineState(&self.backdrop_present_state);
++            unsafe {
++                present.setFragmentTexture_atIndex(Some(color), 0);
++                present.drawPrimitives_vertexStart_vertexCount(MTLPrimitiveType::TriangleStrip, 0, 4);
++            }
++            present.endEncoding();
++        }
++
+         Ok(command_buffer)
+     }
+ 
++    fn backdrop_textures_matching(&mut self, target: &ProtocolObject<dyn MTLTexture>, strip_height: usize) -> Result<[Retained<ProtocolObject<dyn MTLTexture>>; 8]> {
++        if let Some(textures) = &self.backdrop_textures
++            && textures[0].width() == target.width() && textures[0].height() == target.height() && textures[1].height() == strip_height {
++            return Ok(textures.clone());
++        }
++        let alloc = |w: usize, h: usize| -> Result<Retained<ProtocolObject<dyn MTLTexture>>> {
++            let descriptor = MTLTextureDescriptor::new();
++            unsafe {
++                descriptor.setWidth(w.max(1));
++                descriptor.setHeight(h.max(1));
++            }
++            descriptor.setPixelFormat(target.pixelFormat());
++            descriptor.setStorageMode(MTLStorageMode::Private);
++            descriptor.setUsage(MTLTextureUsage::RenderTarget | MTLTextureUsage::ShaderRead);
++            self.device.newTextureWithDescriptor(&descriptor).context("allocating backdrop texture")
++        };
++        let w = target.width();
++        let h = target.height();
++        let w2 = w.div_ceil(2);
++        let h2 = strip_height.div_ceil(2);
++        let w4 = w2.div_ceil(2);
++        let h4 = h2.div_ceil(2);
++        let w8 = w4.div_ceil(2);
++        let h8 = h4.div_ceil(2);
++        let w16 = w8.div_ceil(2);
++        let h16 = h8.div_ceil(2);
++        let textures = [
++            alloc(w, h)?,
++            alloc(w, strip_height)?,
++            alloc(w2, h2)?,
++            alloc(w4, h4)?,
++            alloc(w8, h8)?,
++            alloc(w16, h16)?,
++            alloc(w8, h8)?,
++            alloc(w4, h4)?,
++        ];
++        self.backdrop_textures = Some(textures.clone());
++        Ok(textures)
++    }
++
++    fn run_backdrop_pass(
++        command_buffer: &ProtocolObject<dyn MTLCommandBuffer>,
++        pipeline: &ProtocolObject<dyn MTLRenderPipelineState>,
++        src: &ProtocolObject<dyn MTLTexture>,
++        dst: &ProtocolObject<dyn MTLTexture>,
++    ) -> Result<()> {
++        let render_pass_descriptor = MTLRenderPassDescriptor::new();
++        let color_attachment = unsafe {
++            render_pass_descriptor
++                .colorAttachments()
++                .objectAtIndexedSubscript(0)
++        };
++        color_attachment.setTexture(Some(dst));
++        color_attachment.setLoadAction(MTLLoadAction::DontCare);
++        color_attachment.setStoreAction(MTLStoreAction::Store);
++        let encoder = command_buffer
++            .renderCommandEncoderWithDescriptor(&render_pass_descriptor)
++            .context("creating backdrop blur pass encoder")?;
++        encoder.setViewport(MTLViewport {
++            originX: 0.0,
++            originY: 0.0,
++            width: dst.width() as f64,
++            height: dst.height() as f64,
++            znear: 0.0,
++            zfar: 1.0,
++        });
++        encoder.setRenderPipelineState(pipeline);
++        unsafe {
++            encoder.setFragmentTexture_atIndex(Some(src), 0);
++            encoder.drawPrimitives_vertexStart_vertexCount(MTLPrimitiveType::TriangleStrip, 0, 4);
++        }
++        encoder.endEncoding();
++        Ok(())
++    }
++
++    fn copy_backdrop(command_buffer: &ProtocolObject<dyn MTLCommandBuffer>, quad: &gpui::Quad,
++        color: &ProtocolObject<dyn MTLTexture>, snapshot: &ProtocolObject<dyn MTLTexture>) -> Result<()> {
++        let rows = quad.backdrop_rows(color.height() as u32);
++        if !rows.is_empty() {
++            let blit = command_buffer.blitCommandEncoder().context("copying the backdrop")?;
++            let origin = MTLOrigin { x: 0, y: rows.start as usize, z: 0 };
++            let size = MTLSize { width: color.width(), height: rows.len(), depth: 1 };
++            let destination = MTLOrigin { x: 0, y: 0, z: 0 };
++            unsafe { blit.copyFromTexture_sourceSlice_sourceLevel_sourceOrigin_sourceSize_toTexture_destinationSlice_destinationLevel_destinationOrigin(color, 0, 0, origin, size, snapshot, 0, 0, destination); }
++            blit.endEncoding();
++        }
++        Ok(())
++    }
++
+     fn depth_texture_matching(
+         &mut self,
+         target: &ProtocolObject<dyn MTLTexture>,
+@@ -890,14 +1024,14 @@ impl MetalRenderer {
+ 
+     fn draw_opaque_quads(
+         &self,
+-        quad_count: usize,
++        quads: Range<usize>,
+         instance_bindings: &InstanceBindings,
+         command_encoder: &ProtocolObject<dyn MTLRenderCommandEncoder>,
+     ) {
+-        if quad_count == 0 {
++        if quads.is_empty() {
+             return;
+         }
+-        let quad_count_value = quad_count as u32;
++        let quad_count_value = quads.end as u32;
+ 
+         command_encoder.setRenderPipelineState(&self.opaque_quads_pipeline_state);
+         command_encoder.setDepthStencilState(Some(&self.depth_write_state));
+@@ -918,7 +1052,7 @@ impl MetalRenderer {
+                 MTLPrimitiveType::TriangleStrip,
+                 0,
+                 4,
+-                quad_count,
++                quads.len(),
+                 0,
+             );
+         }
+@@ -1018,6 +1152,10 @@ impl MetalRenderer {
+         }
+ 
+         command_encoder.setRenderPipelineState(&self.quads_pipeline_state);
++        Self::encode_quads(quads, instance_bindings, command_encoder);
++    }
++
++    fn encode_quads(quads: Range<usize>, instance_bindings: &InstanceBindings, command_encoder: &ProtocolObject<dyn MTLRenderCommandEncoder>) {
+         // SAFETY: The scene's quad range matches the uploaded shader layouts and slots.
+         // Metal retains the buffers, and writer.finish publishes their writes.
+         unsafe {
+@@ -1287,6 +1425,7 @@ fn new_command_encoder_for_texture(
+     depth_texture: &ProtocolObject<dyn MTLTexture>,
+     viewport_size: Size<DevicePixels>,
+     clear_color: MTLClearColor,
++    load: MTLLoadAction,
+ ) -> Result<Retained<ProtocolObject<dyn MTLRenderCommandEncoder>>> {
+     let render_pass_descriptor = MTLRenderPassDescriptor::new();
+     // SAFETY: Index zero is within the render pass's color attachment array.
+@@ -1297,7 +1436,7 @@ fn new_command_encoder_for_texture(
+     };
+     color_attachment.setTexture(Some(texture));
+     color_attachment.setStoreAction(MTLStoreAction::Store);
+-    color_attachment.setLoadAction(MTLLoadAction::Clear);
++    color_attachment.setLoadAction(load);
+     color_attachment.setClearColor(clear_color);
+ 
+     let depth_attachment = render_pass_descriptor.depthAttachment();
+diff --git a/crates/gpui_apple/src/shaders.metal b/crates/gpui_apple/src/shaders.metal
+index a8e6b79730a8ed3d51ae46716521d5214aabfcb5..f1b2419b59260a8e1cbbf274c2329dcacb435b6d 100644
+--- a/crates/gpui_apple/src/shaders.metal
++++ b/crates/gpui_apple/src/shaders.metal
+@@ -396,6 +396,85 @@ fragment float4 quad_fragment(QuadFragmentInput input [[stage_in]],
+   return color * float4(1.0, 1.0, 1.0, saturate(antialias_threshold - outer_sdf));
+ }
+ 
++// Dual Kawase Downsample (5-tap) & Upsample (8-tap) with wide 1.5px offset for true 20pt+ frosted glass.
++fragment float4 backdrop_kawase_down_fragment(float4 p [[position]], texture2d<float> source [[texture(0)]]) {
++  constexpr sampler sample_linear(coord::normalized, address::clamp_to_edge, filter::linear);
++  float2 src_size = float2(source.get_width(), source.get_height());
++  float2 dst_size = max(ceil(src_size * 0.5), float2(1.));
++  float2 uv = p.xy / dst_size;
++  float2 hp = 1.5 / src_size;
++  float4 sum = source.sample(sample_linear, uv) * 4.0;
++  sum += source.sample(sample_linear, uv + float2(-hp.x, -hp.y));
++  sum += source.sample(sample_linear, uv + float2( hp.x, -hp.y));
++  sum += source.sample(sample_linear, uv + float2(-hp.x,  hp.y));
++  sum += source.sample(sample_linear, uv + float2( hp.x,  hp.y));
++  return sum * 0.125;
++}
++
++fragment float4 backdrop_kawase_up_fragment(float4 p [[position]], texture2d<float> source [[texture(0)]]) {
++  constexpr sampler sample_linear(coord::normalized, address::clamp_to_edge, filter::linear);
++  float2 src_size = float2(source.get_width(), source.get_height());
++  float2 dst_size = max(src_size * 2.0, float2(1.));
++  float2 uv = p.xy / dst_size;
++  float2 hp = 1.5 / src_size;
++  float4 sum = float4(0.);
++  sum += source.sample(sample_linear, uv + float2(-hp.x * 2.0, 0.0));
++  sum += source.sample(sample_linear, uv + float2(-hp.x,  hp.y)) * 2.0;
++  sum += source.sample(sample_linear, uv + float2( 0.0,  hp.y * 2.0));
++  sum += source.sample(sample_linear, uv + float2( hp.x,  hp.y)) * 2.0;
++  sum += source.sample(sample_linear, uv + float2( hp.x * 2.0, 0.0));
++  sum += source.sample(sample_linear, uv + float2( hp.x, -hp.y)) * 2.0;
++  sum += source.sample(sample_linear, uv + float2( 0.0, -hp.y * 2.0));
++  sum += source.sample(sample_linear, uv + float2(-hp.x, -hp.y)) * 2.0;
++  return sum / 12.0;
++}
++
++fragment float4 backdrop_fragment(QuadFragmentInput input [[stage_in]],
++                                  constant Quad *quads [[buffer(QuadInputIndex_Quads)]],
++                                  texture2d<float> source [[texture(0)]],
++                                  texture2d<float> blur_mid [[texture(1)]],
++                                  texture2d<float> blur_far [[texture(2)]]) {
++  constexpr sampler sample_linear(coord::normalized, address::clamp_to_edge, filter::linear);
++  Quad quad = quads[input.quad_id];
++  float2 origin = float2(quad.bounds.origin.x, quad.bounds.origin.y);
++  float2 size = max(float2(quad.bounds.size.width, quad.bounds.size.height), float2(1.));
++  float2 p = input.position.xy;
++  float2 strip = float2(0., max(0., floor(origin.y)));
++  float2 tex_size = max(float2(source.get_width(), source.get_height()), float2(1.));
++  float2 uv = clamp((p - strip) / tex_size, float2(0.), float2(1.));
++
++  float u = clamp((p.y - origin.y) / size.y, 0., 1.);
++  // 上面 solid 那段整块磨砂；往下模糊和洗色一起用 smoothstep 退回清晰，两端导数为零，看不出边
++  float solid = quad.background.colors[1].percentage;
++  // 模糊顶上最强，到顶栏底边减到四成，再在渐隐段里退回清晰：越靠上的字越看不出形
++  float ramp = 1.0 - 0.6 * min(u / max(solid, 1e-3), 1.0);
++  float blur_t = ramp * (1.0 - smoothstep(solid, 1.0, u));
++  float wash_t = 1.0 - smoothstep(solid, 1.0, u);
++  float4 sharp = source.sample(sample_linear, uv);
++  // 模糊图是整行拷下来再缩的，贴着左右边取会把旁边侧栏的颜色晕进来；离边一个模糊半径以内取半径处的值
++  float reach = min(48.0, size.x * 0.5);
++  float2 inner = float2(clamp(p.x, origin.x + reach, origin.x + size.x - reach), p.y);
++  float2 blur_uv = clamp((inner - strip) / tex_size, float2(0.), float2(1.));
++  float4 mid = blur_mid.sample(sample_linear, blur_uv);
++  float4 far = blur_far.sample(sample_linear, blur_uv);
++
++  float4 blurred = blur_t < 0.25
++      ? mix(sharp, mid, blur_t / 0.25)
++      : mix(mid, far, (blur_t - 0.25) / 0.75);
++
++  float4 tint = hsla_to_rgba(quad.background.colors[0].color);
++  float4 frosted = mix(blurred, float4(tint.rgb, 1.), tint.a * wash_t);
++  return mix(sharp, frosted, quad.background.solid.a);
++}
++
++vertex float4 backdrop_present_vertex(uint id [[vertex_id]]) {
++  return float4(float(id & 1u) * 2. - 1., float(id >> 1u) * 2. - 1., 0., 1.);
++}
++
++fragment float4 backdrop_present_fragment(float4 p [[position]], texture2d<float> source [[texture(0)]]) {
++  return source.read(uint2(p.xy));
++}
++
+ // Returns the dash velocity of a corner given the dash velocity of the two
+ // sides, by returning the slower velocity (larger dashes).
+ //
+diff --git a/crates/gpui_wgpu/src/shaders.wgsl b/crates/gpui_wgpu/src/shaders.wgsl
+index 8dd2d02232995c162ac8d4bed05016368cccefda..110ba5517d2fef7157f555d5611647aadc20eedb 100644
+--- a/crates/gpui_wgpu/src/shaders.wgsl
++++ b/crates/gpui_wgpu/src/shaders.wgsl
+@@ -594,6 +594,60 @@ fn vs_quad(@builtin(vertex_index) vertex_id: u32, @builtin(instance_index) insta
+     return out;
+ }
+ 
++@fragment
++fn fs_backdrop(input: QuadVarying) -> @location(0) vec4<f32> {
++    let quad = load_quad(input.quad_id);
++    let origin = quad.bounds.origin;
++    let size = quad.bounds.size;
++    let p = input.position.xy;
++    let strip = vec2<f32>(0., max(0., floor(origin.y)));
++    let texture_size = vec2<f32>(textureDimensions(t_sprite));
++    let lo = max(origin, vec2<f32>(0.)) + 0.5;
++    let hi = min(origin + size, min(globals.viewport_size, strip + texture_size)) - 0.5;
++    let solid = quad.background.colors[1].percentage;
++    let u = clamp((p.y - origin.y) / max(size.y, 1.), 0., 1.);
++    let strength = 1. - smoothstep(solid, 1., u);
++    // Strongest at the top, down to 40% at the header's bottom edge, then clear through the feather.
++    let ramp = 1. - 0.6 * min(u / max(solid, 1e-3), 1.);
++    let sigma = size.y * 0.025 * strength * ramp;
++    let scale = -0.5 / max(sigma * sigma, 0.04);
++    var offsets: array<f32, 7>;
++    var weights: array<f32, 7>;
++    weights[0] = 1.;
++    var total = 1.;
++    // A linear sample combines each pair of adjacent Gaussian taps without gaps.
++    for (var i = 1u; i <= 3u; i++) {
++        let k = f32(2u * i - 1u);
++        let a = exp(scale * k * k);
++        let b = exp(scale * (k + 1.) * (k + 1.));
++        weights[i] = a + b;
++        weights[i + 3u] = a + b;
++        offsets[i] = k + b / max(a + b, 1e-10);
++        offsets[i + 3u] = -offsets[i];
++        total += 2. * (a + b);
++    }
++    var color = vec4<f32>(0.);
++    for (var y = 0u; y < 7u; y++) {
++        for (var x = 0u; x < 7u; x++) {
++            let pt = clamp(p + vec2<f32>(offsets[x], offsets[y]), lo, hi);
++            color += weights[x] * weights[y] * textureSampleLevel(t_sprite, s_sprite, (pt - strip) / texture_size, 0.);
++        }
++    }
++    let tint = hsla_to_rgba(quad.background.colors[0].color);
++    let frosted = mix(color / (total * total), vec4<f32>(tint.rgb, 1.), tint.a * strength);
++    return mix(textureSampleLevel(t_sprite, s_sprite, (p - strip) / texture_size, 0.), frosted, quad.background.solid.a);
++}
++
++@vertex
++fn vs_present_backdrop(@builtin(vertex_index) id: u32) -> @builtin(position) vec4<f32> {
++    return vec4<f32>(f32(id & 1u) * 2. - 1., f32(id >> 1u) * 2. - 1., 0., 1.);
++}
++
++@fragment
++fn fs_present_backdrop(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
++    return textureLoad(t_sprite, vec2<i32>(p.xy), 0);
++}
++
+ @fragment
+ fn fs_quad(input: QuadVarying) -> @location(0) vec4<f32> {
+     if ((input.quad_id & SIMPLE_PRIMITIVE_FLAG) != 0u) {
+diff --git a/crates/gpui_wgpu/src/wgpu_renderer.rs b/crates/gpui_wgpu/src/wgpu_renderer.rs
+index 5b0c11dbeeeb55f66ef1ce6f4819c7972a21e0a7..b5a06d7590be6d3f176c50bd26a75c27a1ca44c6 100644
+--- a/crates/gpui_wgpu/src/wgpu_renderer.rs
++++ b/crates/gpui_wgpu/src/wgpu_renderer.rs
+@@ -122,6 +122,8 @@ pub struct WgpuSurfaceConfig {
+ struct WgpuPipelines {
+     quads: wgpu::RenderPipeline,
+     opaque_quads: wgpu::RenderPipeline,
++    backdrop: wgpu::RenderPipeline,
++    present_backdrop: wgpu::RenderPipeline,
+     shadows: wgpu::RenderPipeline,
+     path_tiles: wgpu::RenderPipeline,
+     underlines: wgpu::RenderPipeline,
+@@ -222,15 +224,19 @@ struct WgpuRendererCore {
+     transient_attachments: bool,
+     adapter_info: wgpu::AdapterInfo,
+     depth_texture: Option<DepthTexture>,
+-    /// Read by the headless renderer to create its render target.
+-    #[cfg(all(
+-        not(target_family = "wasm"),
+-        any(test, feature = "bench-support", feature = "test-support")
+-    ))]
+     target_format: wgpu::TextureFormat,
++    backdrop: Option<BackdropTextures>,
+     max_texture_size: u32,
+ }
+ 
++struct BackdropTextures {
++    color: wgpu::Texture,
++    color_view: wgpu::TextureView,
++    color_binding: wgpu::BindGroup,
++    snapshot: wgpu::Texture,
++    snapshot_binding: wgpu::BindGroup,
++}
++
+ /// GPU resources of a windowed renderer. A surface is only ever configured against the
+ /// device that owns `core`, so it cannot outlive it: there is no surface-only state.
+ enum RendererState {
+@@ -792,7 +798,7 @@ impl WgpuRendererCore {
+                                texture_layout: Option<&wgpu::BindGroupLayout>,
+                                topology: wgpu::PrimitiveTopology,
+                                color_targets: &[Option<wgpu::ColorTargetState>],
+-                               depth_write_enabled: bool,
++                               depth_write_enabled: Option<bool>,
+                                module: &wgpu::ShaderModule| {
+             let mut bind_group_layouts = vec![Some(globals_layout), Some(data_layout)];
+             bind_group_layouts.extend(texture_layout.map(Some));
+@@ -826,7 +832,7 @@ impl WgpuRendererCore {
+                     unclipped_depth: false,
+                     conservative: false,
+                 },
+-                depth_stencil: Some(wgpu::DepthStencilState {
++                depth_stencil: depth_write_enabled.map(|depth_write_enabled| wgpu::DepthStencilState {
+                     format: DEPTH_FORMAT,
+                     depth_write_enabled: Some(depth_write_enabled),
+                     depth_compare: Some(wgpu::CompareFunction::Greater),
+@@ -848,10 +854,15 @@ impl WgpuRendererCore {
+             None,
+             wgpu::PrimitiveTopology::TriangleStrip,
+             &[Some(color_target.clone())],
+-            false,
++            Some(false),
+             &shader_module,
+         );
+ 
++        let opaque_target = wgpu::ColorTargetState {
++            format: surface_format,
++            blend: None,
++            write_mask: wgpu::ColorWrites::ALL,
++        };
+         let opaque_quads = create_pipeline(
+             "opaque_quads",
+             "vs_opaque_quad",
+@@ -860,14 +871,20 @@ impl WgpuRendererCore {
+             &layouts.instances,
+             None,
+             wgpu::PrimitiveTopology::TriangleStrip,
+-            &[Some(wgpu::ColorTargetState {
+-                format: surface_format,
+-                blend: None,
+-                write_mask: wgpu::ColorWrites::ALL,
+-            })],
+-            true,
++            &[Some(opaque_target.clone())],
++            Some(true),
+             &shader_module,
+         );
++        let backdrop = create_pipeline(
++            "backdrop", "vs_quad", "fs_backdrop", &layouts.globals, &layouts.instances,
++            Some(&layouts.texture), wgpu::PrimitiveTopology::TriangleStrip,
++            &[Some(opaque_target.clone())], Some(false), &shader_module,
++        );
++        let present_backdrop = create_pipeline(
++            "present_backdrop", "vs_present_backdrop", "fs_present_backdrop", &layouts.globals, &layouts.instances,
++            Some(&layouts.texture), wgpu::PrimitiveTopology::TriangleStrip,
++            &[Some(opaque_target)], None, &shader_module,
++        );
+ 
+         let shadows = create_pipeline(
+             "shadows",
+@@ -878,7 +895,7 @@ impl WgpuRendererCore {
+             None,
+             wgpu::PrimitiveTopology::TriangleStrip,
+             &[Some(color_target.clone())],
+-            false,
++            Some(false),
+             &shader_module,
+         );
+ 
+@@ -891,7 +908,7 @@ impl WgpuRendererCore {
+             None,
+             wgpu::PrimitiveTopology::TriangleStrip,
+             &[Some(color_target.clone())],
+-            false,
++            Some(false),
+             &shader_module,
+         );
+ 
+@@ -904,7 +921,7 @@ impl WgpuRendererCore {
+             None,
+             wgpu::PrimitiveTopology::TriangleStrip,
+             &[Some(color_target.clone())],
+-            false,
++            Some(false),
+             &shader_module,
+         );
+ 
+@@ -917,7 +934,7 @@ impl WgpuRendererCore {
+             Some(&layouts.texture),
+             wgpu::PrimitiveTopology::TriangleStrip,
+             &[Some(color_target.clone())],
+-            false,
++            Some(false),
+             &shader_module,
+         );
+ 
+@@ -948,7 +965,7 @@ impl WgpuRendererCore {
+                     blend: Some(subpixel_blend),
+                     write_mask: wgpu::ColorWrites::COLOR,
+                 })],
+-                false,
++                Some(false),
+                 subpixel_module,
+             ))
+         } else {
+@@ -964,7 +981,7 @@ impl WgpuRendererCore {
+             Some(&layouts.texture),
+             wgpu::PrimitiveTopology::TriangleStrip,
+             &[Some(color_target.clone())],
+-            false,
++            Some(false),
+             &shader_module,
+         );
+ 
+@@ -977,13 +994,15 @@ impl WgpuRendererCore {
+             None,
+             wgpu::PrimitiveTopology::TriangleStrip,
+             &[Some(color_target)],
+-            false,
++            Some(false),
+             &shader_module,
+         );
+ 
+         WgpuPipelines {
+             quads,
+             opaque_quads,
++            backdrop,
++            present_backdrop,
+             shadows,
+             path_tiles,
+             underlines,
+@@ -1293,11 +1312,8 @@ impl WgpuRendererCore {
+             transient_attachments: context.supports_transient_attachments(),
+             adapter_info: context.adapter.get_info(),
+             depth_texture: None,
+-            #[cfg(all(
+-                not(target_family = "wasm"),
+-                any(test, feature = "bench-support", feature = "test-support")
+-            ))]
+             target_format,
++            backdrop: None,
+             max_texture_size,
+         }
+     }
+@@ -1311,6 +1327,10 @@ impl WgpuRendererCore {
+         surface_format: wgpu::TextureFormat,
+         alpha_mode: wgpu::CompositeAlphaMode,
+     ) {
++        if self.target_format != surface_format {
++            self.target_format = surface_format;
++            self.backdrop = None;
++        }
+         self.resources.pipelines = Self::create_pipelines(
+             &self.resources.device,
+             &self.resources.bind_group_layouts,
+@@ -1404,6 +1424,20 @@ impl WgpuRendererCore {
+         );
+         self.prepare_texture_bind_groups(scene);
+         self.ensure_depth_texture(size);
++        let mut backdrops = scene.quads.iter().enumerate()
++            .filter_map(|(i, quad)| quad.background.is_backdrop_blur().then_some(i))
++            .peekable();
++        let height = size.height.0 as u32;
++        let backdrop = if backdrops.peek().is_some() {
++            let strip_height = backdrops.clone()
++                .map(|i| scene.quads[i].backdrop_rows(height).len() as u32)
++                .max().unwrap_or(0).max(1);
++            self.ensure_backdrop_textures(size.width.0 as u32, height, strip_height);
++            self.backdrop.as_ref()
++        } else {
++            None
++        };
++        let color_view = backdrop.map_or(frame_view, |textures| &textures.color_view);
+         let depth_view = &self
+             .depth_texture
+             .as_ref()
+@@ -1421,14 +1455,14 @@ impl WgpuRendererCore {
+                     label: Some("main_encoder"),
+                 });
+ 
+-        {
++        let begin_pass = |encoder: &mut wgpu::CommandEncoder, load| {
+             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                 label: Some("main_pass"),
+                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+-                    view: frame_view,
++                    view: color_view,
+                     resolve_target: None,
+                     ops: wgpu::Operations {
+-                        load: wgpu::LoadOp::Clear(clear_color),
++                        load,
+                         store: wgpu::StoreOp::Store,
+                     },
+                     depth_slice: None,
+@@ -1442,13 +1476,23 @@ impl WgpuRendererCore {
+                     stencil_ops: None,
+                 }),
+                 ..Default::default()
+-            });
++            }).forget_lifetime();
+             pass.set_bind_group(0, &self.resources().globals_bind_group, &[]);
++            pass
++        };
++        // The opaque shader visits quads front to back by reversing its instance indices.
++        let opaque_instances = |range: Range<usize>| {
++            let count = scene.quads.len();
++            instance_range(count - range.end..count - range.start)
++        };
+ 
++        {
++            let mut pass = begin_pass(&mut encoder, wgpu::LoadOp::Clear(clear_color));
++            // An opaque quad after a backdrop must stay out of that backdrop's snapshot.
+             self.draw_instances(
+                 &instance_bindings.quads,
+                 &self.resources().pipelines.opaque_quads,
+-                instance_range(0..scene.quads.len()),
++                opaque_instances(0..backdrops.peek().copied().unwrap_or(scene.quads.len())),
+                 &mut pass,
+             );
+ 
+@@ -1475,8 +1519,51 @@ impl WgpuRendererCore {
+                 );
+ 
+                 match batch {
+-                    PrimitiveBatch::Quads(range) => {
++                    PrimitiveBatch::Quads(mut range) => {
+                         quad_cursor += range.len() as u32;
++                        while let Some(&i) = backdrops.peek().filter(|&&i| range.contains(&i)) {
++                            self.draw_instances(
++                                &instance_bindings.quads,
++                                &self.resources().pipelines.quads,
++                                instance_range(range.start..i),
++                                &mut pass,
++                            );
++                            let textures = backdrop.expect("backdrop textures");
++                            let rows = scene.quads[i].backdrop_rows(height);
++                            drop(pass);
++                            if !rows.is_empty() {
++                                encoder.copy_texture_to_texture(
++                                    wgpu::TexelCopyTextureInfo {
++                                        origin: wgpu::Origin3d { x: 0, y: rows.start, z: 0 },
++                                        ..textures.color.as_image_copy()
++                                    },
++                                    textures.snapshot.as_image_copy(),
++                                    wgpu::Extent3d {
++                                        width: size.width.0 as u32,
++                                        height: rows.len() as u32,
++                                        depth_or_array_layers: 1,
++                                    },
++                                );
++                            }
++                            pass = begin_pass(&mut encoder, wgpu::LoadOp::Load);
++                            if !rows.is_empty() {
++                                pass.set_bind_group(2, &textures.snapshot_binding, &[]);
++                                self.draw_instances(
++                                    &instance_bindings.quads,
++                                    &self.resources().pipelines.backdrop,
++                                    instance_range(i..i + 1),
++                                    &mut pass,
++                                );
++                            }
++                            backdrops.next();
++                            range.start = i + 1;
++                            self.draw_instances(
++                                &instance_bindings.quads,
++                                &self.resources().pipelines.opaque_quads,
++                                opaque_instances(range.start..backdrops.peek().copied().unwrap_or(scene.quads.len())),
++                                &mut pass,
++                            );
++                        }
+                         self.draw_instances(
+                             &instance_bindings.quads,
+                             &self.resources().pipelines.quads,
+@@ -1548,6 +1635,30 @@ impl WgpuRendererCore {
+             }
+         }
+ 
++        if let Some(textures) = backdrop {
++            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
++                label: Some("present_backdrop"),
++                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
++                    view: frame_view,
++                    resolve_target: None,
++                    ops: wgpu::Operations {
++                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
++                        store: wgpu::StoreOp::Store,
++                    },
++                    depth_slice: None,
++                })],
++                ..Default::default()
++            });
++            pass.set_bind_group(0, &self.resources().globals_bind_group, &[]);
++            pass.set_bind_group(2, &textures.color_binding, &[]);
++            self.draw_instances(
++                &instance_bindings.quads,
++                &self.resources().pipelines.present_backdrop,
++                0..1,
++                &mut pass,
++            );
++        }
++
+         let submission = self
+             .resources()
+             .queue
+@@ -1555,6 +1666,33 @@ impl WgpuRendererCore {
+         Ok(submission)
+     }
+ 
++    fn ensure_backdrop_textures(&mut self, width: u32, height: u32, strip_height: u32) {
++        if self.backdrop.as_ref().is_some_and(|textures| {
++            textures.color.width() == width && textures.color.height() == height
++                && textures.snapshot.height() >= strip_height
++        }) {
++            return;
++        }
++        // Keep room for the feather to grow during scrolling without reallocating each frame.
++        let strip_height = strip_height.next_power_of_two().min(height);
++        let texture = |label, height, usage| self.resources().device.create_texture(&wgpu::TextureDescriptor {
++            label: Some(label),
++            size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
++            mip_level_count: 1,
++            sample_count: 1,
++            dimension: wgpu::TextureDimension::D2,
++            format: self.target_format,
++            usage: usage | wgpu::TextureUsages::TEXTURE_BINDING,
++            view_formats: &[],
++        });
++        let color = texture("backdrop_color", height, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC);
++        let color_view = color.create_view(&wgpu::TextureViewDescriptor::default());
++        let color_binding = self.create_texture_bind_group("backdrop_color", &color_view);
++        let snapshot = texture("backdrop_snapshot", strip_height, wgpu::TextureUsages::COPY_DST);
++        let snapshot_binding = self.create_texture_bind_group("backdrop_snapshot", &snapshot.create_view(&wgpu::TextureViewDescriptor::default()));
++        self.backdrop = Some(BackdropTextures { color, color_view, color_binding, snapshot, snapshot_binding });
++    }
++
+     fn ensure_depth_texture(&mut self, size: Size<DevicePixels>) {
+         let width = size.width.0 as u32;
+         let height = size.height.0 as u32;

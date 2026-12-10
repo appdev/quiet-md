@@ -162,6 +162,8 @@ async fn run(cx: &mut AsyncApp) {
             } else { soon = true }
         }
         if settled_writes { last_writes = writes(cx); }
+        // a 文件夹表 follows its pages' contents too, which change no folder's shape
+        cx.update(|cx| crate::table::follow_folders(cx, &mut paths));
         if changes.folders.is_empty() && changes.open_files.is_empty() { continue }
         changes.paths = paths.replace(vec![]);
         cx.update(|cx| on_external_change(cx, &changes));

@@ -5,6 +5,7 @@
 //! the selection valid and records undo snapshots.
 
 use crate::model::*;
+use super::json::{self, JsonFormat, JsonFormatError};
 use std::cell::{Cell, RefCell};
 use rustc_hash::{FxHashMap as HashMap, FxHashSet as HashSet};
 use std::ops::Range;
@@ -357,8 +358,7 @@ impl Snapshot {
     }
 }
 
-/// The object replacement character standing for an equation.
-pub const EQUATION: &str = "\u{fffc}";
+pub use fdl_document::model::EQUATION;
 
 /// A plain paragraph's first-line indent: two full-width spaces kept as body
 /// text, so Markdown, reading mode and export all show the same thing.
@@ -402,6 +402,27 @@ fn keep_outside_history(now: &Document, restored: &mut Document) {
 /// Puts thread `id`'s anchor on `anchors` (block, range, the words there when
 /// it was made) in `doc`: an undo step's version of a block whose words moved
 /// gets the nearest place they are now, one without them gets nothing.
+/// A deleted thread kept for 撤销 (`Core::comment_snapshot`).
+#[derive(Clone, Debug)]
+pub struct RemovedComment {
+    pub thread: crate::comments::Thread,
+    at: usize,
+    anchors: Vec<(BlockId, Option<Range<usize>>, String)>,
+    /// Each undo then redo step's anchors, for a history still `depth` deep.
+    history: Vec<Vec<(BlockId, Option<Range<usize>>, String)>>,
+    depth: (usize, usize),
+}
+
+/// Where thread `id` is anchored in `doc`, as `mark_comment` takes it.
+fn comment_anchors(doc: &Document, id: &str) -> Vec<(BlockId, Option<Range<usize>>, String)> {
+    let mut words: HashMap<BlockId, String> = HashMap::default();
+    doc.for_each_block(|b| { words.insert(b.id, b.text.text.clone()); });
+    crate::comments::spans(doc).into_iter().filter(|s| s.id == id).map(|s| {
+        let w = s.range.as_ref().and_then(|r| words.get(&s.block).and_then(|t| t.get(r.clone()))).unwrap_or_default().to_string();
+        (s.block, s.range, w)
+    }).collect()
+}
+
 fn mark_comment(doc: &mut Document, id: &str, anchors: &[(BlockId, Option<Range<usize>>, String)]) {
     doc.for_each_block_mut(|b| {
         for (bid, r, words) in anchors {
@@ -693,6 +714,75 @@ impl Core {
             out.push_str(&t.slice(a.min(b)..b).plain_text());
         }
         out
+    }
+
+    /// Reformat selected JSON in one undo step, keeping the result selected.
+    /// In paragraphs, line breaks stay inside the replacement paragraph so
+    /// Markdown can read the indentation back as text. With only the caret in
+    /// a code block, the whole block is the JSON.
+    pub fn format_json_selection(&mut self, format: JsonFormat) -> Result<bool, JsonFormatError> {
+        let (mut start, mut end) = self.ordered();
+        if start == end && !self.in_block_mode() && self.cell_sel.is_none()
+            && let Some(b) = self.block(start.block).filter(|b| matches!(b.kind, BlockKind::Code { .. })) {
+            (start, end) = (Pos::new(b.id, 0), Pos::new(b.id, b.text.len()));
+        }
+        let source = self.json_source(start, end).ok_or(JsonFormatError::Selection)?;
+        let replacement = json::format(&source, format)?;
+        if source.text == replacement.text { return Ok(false); }
+
+        let backward = self.sel.head == start;
+        self.checkpoint(EditKind::Other);
+        self.break_coalescing();
+        self.pending_marks = None;
+        self.typed_in_equation = None;
+        let start = if start.block == end.block {
+            self.text_mut(start.block).unwrap().replace(start.offset..end.offset, &replacement);
+            start
+        } else {
+            let start = self.delete_selection_inner();
+            self.text_mut(start.block).unwrap().replace(start.offset..start.offset, &replacement);
+            start
+        };
+        let end = Pos::new(start.block, start.offset + replacement.len());
+        self.sel = if backward { Selection { anchor: end, head: start } } else { Selection { anchor: start, head: end } };
+        Ok(true)
+    }
+
+    /// Keep paragraph boundaries as whitespace. Check the actual blocks and
+    /// runs before deleting a range: a clipboard copy can skip atomic blocks
+    /// and turn inline objects into plain text.
+    fn json_source(&self, start: Pos, end: Pos) -> Option<RichText> {
+        if start == end || self.in_block_mode() || self.cell_sel.is_some() { return None; }
+        let (a, b) = (self.path(start.block)?, self.path(end.block)?);
+        let (siblings, first) = siblings_at(&self.doc.blocks, &a)?;
+        let (end_siblings, last) = siblings_at(&self.doc.blocks, &b)?;
+        if !std::ptr::eq(siblings, end_siblings) { return None; }
+        let blocks = siblings.get(first..=last)?;
+        let single = blocks.len() == 1;
+        let mut out = RichText::default();
+        for block in blocks {
+            if !matches!(block.kind, BlockKind::Text) && !(single && matches!(block.kind, BlockKind::Code { .. })) { return None; }
+            if !single && !block.children.is_empty() { return None; }
+            let lo = if block.id == start.block { start.offset } else { 0 };
+            let hi = if block.id == end.block { end.offset } else { block.text.len() };
+            block.text.text.get(lo..hi)?;
+            let part = block.text.slice(lo..hi);
+            // A bare address can pick up a link on Markdown paste or reopen.
+            // Its visible JSON characters still spell the address itself.
+            for (range, marks) in part.spans() {
+                if *marks == Marks::default() { continue; }
+                let link = marks.link.as_deref()?;
+                let label = &part.text[range];
+                if *marks != (Marks { link: Some(link.to_string()), ..Marks::default() })
+                    || crate::paste::bare_url(label) != Some(label.len())
+                    || (link != label && !(label.starts_with("www.") && link.strip_prefix("https://") == Some(label))) {
+                    return None;
+                }
+            }
+            if block.id != start.block { out.push("\n", Marks::default()); }
+            out.append(&part);
+        }
+        Some(out)
     }
 
     /// What ⌘C copies: the text for the clipboard and the blocks (for the
@@ -1587,6 +1677,15 @@ impl Core {
         if !nb.text.is_empty() {
             nb.bg = block.bg.clone();
         }
+        // A first-line indent goes on with the paragraph (#625): the new one
+        // starts indented too, the caret after it.
+        let indent = matches!(nb.kind, BlockKind::Text)
+            && block.text.text.starts_with(PARA_INDENT)
+            && p.offset >= PARA_INDENT.len()
+            && !nb.text.text.starts_with(PARA_INDENT);
+        if indent {
+            nb.text.insert_plain(0, PARA_INDENT, Marks::default());
+        }
         let nid = nb.id;
         let has_kids = !block.children.is_empty() && !block.folded;
         if has_kids {
@@ -1597,7 +1696,7 @@ impl Core {
             let after = self.fold_end(p.block);
             self.insert_after(after, nb);
         }
-        self.sel = Selection::caret(Pos::new(nid, 0));
+        self.sel = Selection::caret(Pos::new(nid, if indent { PARA_INDENT.len() } else { 0 }));
     }
 
     fn parent_is_text_block(&self, id: BlockId) -> bool {
@@ -2438,10 +2537,11 @@ impl Core {
             && let Some(n) = us.get(i + 1)
             && n.text
             && n.scope == us[i].scope
+            && self.cell_of(n.id) == self.cell_of(id)
         {
             return n.id;
         }
-        // For tables the next unit is a cell; check the block after the table instead.
+        // In a cell the next unit may be the next cell's (#602): the line goes in this cell, as Feishu's.
         let b = Block::text("");
         let nid = b.id;
         self.insert_after(id, b);
@@ -2533,8 +2633,13 @@ impl Core {
 
     /// Side drops accept a single image and a root image or an existing grid column.
     pub fn can_move_image_beside(&self, image: BlockId, target: BlockId) -> bool {
-        if image == target || !matches!(self.kind_of(image), Some(BlockKind::Image { .. }))
-            || !matches!(self.kind_of(target), Some(BlockKind::Image { .. })) { return false; }
+        image != target && matches!(self.kind_of(image), Some(BlockKind::Image { .. })) && self.takes_images_beside(target)
+    }
+
+    /// Whether a picture can go beside `target`: a picture at the top level, or in a row
+    /// with a column to spare.
+    pub fn takes_images_beside(&self, target: BlockId) -> bool {
+        if !matches!(self.kind_of(target), Some(BlockKind::Image { .. })) { return false; }
         match self.parent_of(target) {
             None => true,
             Some(col) if matches!(col.kind, BlockKind::Column { .. }) => self.parent_of(col.id)
@@ -2547,9 +2652,45 @@ impl Core {
     /// The image id, dimensions and caption survive, and the entire move undoes once.
     pub fn move_image_beside(&mut self, image: BlockId, target: BlockId, before: bool) -> bool {
         if !self.can_move_image_beside(image, target) { return false; }
+        self.checkpoint(EditKind::Other);
+        self.place_image_beside(image, target, before);
+        self.normalize();
+        self.clear_block_sel();
+        self.cell_sel = None;
+        self.sel = Selection::caret(Pos::new(image, 0));
+        self.fix_selection();
+        true
+    }
+
+    /// New pictures (dropped files) beside `target`, in their order, as one edit: a row
+    /// made or widened as `move_image_beside` does. Those past the row's last column go
+    /// after it. False (nothing changed) unless `target` is a picture a row can take.
+    pub fn insert_images_beside(&mut self, blocks: Vec<Block>, target: BlockId, before: bool) -> bool {
+        if blocks.is_empty() || !blocks.iter().all(|b| matches!(b.kind, BlockKind::Image { .. })) { return false; }
+        let Some(first) = blocks.first().map(|b| b.id) else { return false };
+        if !self.takes_images_beside(target) { return false; }
+        self.checkpoint(EditKind::Other);
+        let ids: Vec<BlockId> = blocks.iter().map(|b| b.id).collect();
+        self.insert_all_after(target, blocks);
+        let mut anchor = target;
+        for (i, &id) in ids.iter().enumerate() {
+            let side = i == 0 && before;
+            if !self.can_move_image_beside(id, anchor) { break; }
+            self.place_image_beside(id, anchor, side);
+            anchor = id;
+        }
+        self.normalize();
+        self.clear_block_sel();
+        self.cell_sel = None;
+        self.sel = Selection::caret(Pos::new(*ids.last().unwrap_or(&first), 0));
+        self.fix_selection();
+        true
+    }
+
+    /// `move_image_beside` without the checkpoint, the normalizing or the caret.
+    fn place_image_beside(&mut self, image: BlockId, target: BlockId, before: bool) {
         let column = self.parent_of(target).map(|b| b.id);
         let grid = column.and_then(|col| self.parent_of(col).map(|b| b.id));
-        self.checkpoint(EditKind::Other);
         let moved = self.remove_subtree(image).unwrap();
         let new_column = Block::new(BlockKind::Column { ratio: 0.5 }, RichText::default()).with_children(vec![moved]);
         if let (Some(grid), Some(column)) = (grid, column) {
@@ -2569,12 +2710,6 @@ impl Core {
             let old_column = Block::new(BlockKind::Column { ratio: 0.5 }, RichText::default()).with_children(vec![original]);
             slot.children = if before { vec![new_column, old_column] } else { vec![old_column, new_column] };
         }
-        self.normalize();
-        self.clear_block_sel();
-        self.cell_sel = None;
-        self.sel = Selection::caret(Pos::new(image, 0));
-        self.fix_selection();
-        true
     }
 
     /// The whole document swapped for `doc` (a version from elsewhere restored), as one edit that
@@ -2870,6 +3005,36 @@ impl Core {
         for snapshot in self.undo.iter_mut().chain(self.redo.iter_mut()) {
             let snapshot = std::sync::Arc::make_mut(snapshot);
             crate::comments::strip(&mut snapshot.doc, |x| x == id);
+        }
+        self.comments_changed();
+        true
+    }
+
+    /// A thread as it is now, with where it is anchored: what `restore_comment` puts back after
+    /// it, or one of its replies, was deleted (删除's 撤销).
+    pub fn comment_snapshot(&self, id: &str) -> Option<RemovedComment> {
+        let at = self.doc.comments.iter().position(|t| t.id == id)?;
+        let history = self.undo.iter().chain(self.redo.iter()).map(|s| comment_anchors(&s.doc, id)).collect();
+        Some(RemovedComment { thread: self.doc.comments[at].clone(), at, anchors: comment_anchors(&self.doc, id), history, depth: (self.undo.len(), self.redo.len()) })
+    }
+
+    /// Puts a thread back as `comment_snapshot` saw it: its replies, its place in the list and its
+    /// anchors on the words still there, and in the history as each step had them (undoing past the
+    /// delete finds them as they were) while the history is as it was then.
+    pub fn restore_comment(&mut self, r: RemovedComment) -> bool {
+        let RemovedComment { thread, at, anchors, history, depth } = r;
+        if let Some(t) = self.thread_mut(&thread.id) {
+            *t = thread;
+        } else {
+            let id = thread.id.clone();
+            mark_comment(&mut self.doc, &id, &anchors);
+            let same = depth == (self.undo.len(), self.redo.len());
+            for (i, snapshot) in self.undo.iter_mut().chain(self.redo.iter_mut()).enumerate() {
+                let a = if same { &history[i] } else { &anchors };
+                mark_comment(&mut std::sync::Arc::make_mut(snapshot).doc, &id, a);
+            }
+            let at = at.min(self.doc.comments.len());
+            self.doc.comments.insert(at, thread);
         }
         self.comments_changed();
         true
@@ -3217,6 +3382,26 @@ impl Core {
         self.block_sel_move(down, true);
     }
 
+    /// Paste over a block selection (#632, as Feishu does): the blocks go and an empty
+    /// paragraph takes their place, the caret in it, so what is pasted next replaces them.
+    /// Run it with the paste in one edit group, so they undo as one step.
+    pub fn paste_over_block_sel(&mut self) {
+        let ids = self.block_sel_ids();
+        let Some(&last) = ids.last() else { return };
+        self.checkpoint(EditKind::Other);
+        self.break_coalescing();
+        let p = Block::text("");
+        let nid = p.id;
+        self.insert_after(last, p);
+        for id in ids.iter().rev() {
+            self.remove_subtree(*id);
+        }
+        self.normalize();
+        self.block_sel = None;
+        self.sel = Selection::caret(Pos::new(nid, 0));
+        self.fix_selection();
+    }
+
     /// Backspace / Delete in block mode.
     pub fn delete_selected_blocks(&mut self) {
         let ids = self.block_sel_ids();
@@ -3384,7 +3569,7 @@ impl Core {
         let in_callout = self.parent_kind_is(id, |k| matches!(k, BlockKind::Callout { .. }));
         let code = |lang: &str| -> Option<BlockKind> {
             (!lang.contains(char::is_whitespace) && !in_callout)
-                .then(|| BlockKind::Code { lang: crate::lang::resolve(lang).into(), caption: None, wrap: false, show_code: false })
+                .then(|| BlockKind::Code { lang: crate::lang::resolve(lang).into(), caption: None, wrap: false, show_code: false, raw: false })
         };
         if enter {
             return prefix.strip_prefix("```").and_then(code);
@@ -3888,6 +4073,15 @@ impl Core {
 
     /// Selected content as blocks (for internal copy).
     pub fn selected_blocks_content(&self) -> Vec<Block> {
+        self.selected_content(false)
+    }
+
+    /// Selected blocks in full, within the subtree boundaries of the selection.
+    pub fn selected_whole_blocks_content(&self) -> Vec<Block> {
+        self.selected_content(true)
+    }
+
+    fn selected_content(&self, whole: bool) -> Vec<Block> {
         let index = block_index(&self.doc);
         if self.block_sel.is_some() {
             return self.block_sel_ids().iter().filter_map(|id| index.get(id).map(|b| (*b).clone())).collect();
@@ -3897,6 +4091,13 @@ impl Core {
         let (s, e) = self.ordered_in(&us);
         let mut out = vec![];
         if s.block == e.block {
+            if whole {
+                return index.get(&s.block).map(|b| {
+                    let mut block = (*b).clone();
+                    block.children.clear();
+                    block
+                }).into_iter().collect();
+            }
             if let Some(t) = self.text_of(s.block) {
                 out.push(Block::new(BlockKind::Text, t.slice(s.offset..e.offset)));
             } else if let Some(b) = self.block(s.block) {
@@ -3911,13 +4112,14 @@ impl Core {
             (si..=ei).contains(&i).then_some((if i == si { s.offset } else { 0 })..(if i == ei { e.offset } else { len }))
         };
         for id in self.selected_blocks() {
+            if whole && id == e.block && e.offset == 0 { continue; }
             let Some(b) = index.get(&id) else { continue };
             let mut b = (*b).clone();
-            if let Some(r) = range(id, b.text.len()) {
+            if !whole && let Some(r) = range(id, b.text.len()) {
                 b.text = b.text.slice(r);
             }
             // Trim children that fall after the selection end.
-            prune_after(&mut b, e, &pos);
+            prune_after(&mut b, e, &pos, whole);
             out.push(b);
         }
         out
@@ -4009,127 +4211,21 @@ fn drop_empty_columns(cols: &mut Vec<Block>) {
     }
 }
 
-fn prune_after(b: &mut Block, end: Pos, pos: &HashMap<BlockId, usize>) {
+fn prune_after(b: &mut Block, end: Pos, pos: &HashMap<BlockId, usize>, whole: bool) {
     let ei = pos.get(&end.block).copied().unwrap_or(usize::MAX);
-    fn walk(list: &mut Vec<Block>, ei: usize, end: Pos, pos: &HashMap<BlockId, usize>) {
-        list.retain(|c| pos.get(&c.id).is_none_or(|i| *i <= ei));
+    fn walk(list: &mut Vec<Block>, ei: usize, end: Pos, pos: &HashMap<BlockId, usize>, whole: bool) {
+        list.retain(|c| !(whole && c.id == end.block && end.offset == 0) && pos.get(&c.id).is_none_or(|i| *i <= ei));
         for c in list.iter_mut() {
-            if c.id == end.block {
+            if !whole && c.id == end.block {
                 c.text = c.text.slice(0..end.offset.min(c.text.len()));
             }
-            walk(&mut c.children, ei, end, pos);
+            walk(&mut c.children, ei, end, pos, whole);
         }
     }
-    walk(&mut b.children, ei, end, pos);
+    walk(&mut b.children, ei, end, pos, whole);
 }
 
-impl BlockKind {
-    /// Kind for the second half when a block is split in the middle.
-    pub fn reset_for_split(self) -> BlockKind {
-        match self {
-            BlockKind::Ordered { .. } => BlockKind::Ordered { seq: None },
-            BlockKind::Todo { .. } => BlockKind::Todo { done: false },
-            k => k,
-        }
-    }
-}
-
-/// Ordered list numbering: number for each Ordered block given its siblings.
-pub fn ordered_number(siblings: &[Block], index: usize) -> u32 {
-    let mut n = 0u32;
-    let mut i = index as isize;
-    // Walk back to the start of the run of ordered items.
-    while i >= 0 {
-        match siblings[i as usize].kind {
-            BlockKind::Ordered { seq } => {
-                if let Some(s) = seq {
-                    return s.saturating_add(n);
-                }
-                n += 1;
-            }
-            _ => break,
-        }
-        i -= 1;
-    }
-    n
-}
-
-/// Numbers of the auto-numbered headings (`seq="auto"`): "1." at the outer
-/// depth, "1.2.3" below. Each container (page, callout, grid column, table
-/// cell) counts on its own, and its depths are the heading levels it uses,
-/// in order, so h2 + h4 number 1. / 1.1.
-pub fn heading_orders(blocks: &[Block]) -> HashMap<BlockId, String> {
-    fn gather<'a>(list: &'a [Block], run: &mut Vec<(BlockId, u8)>, containers: &mut Vec<&'a [Block]>) {
-        for b in list {
-            match &b.kind {
-                BlockKind::Heading { level, seq_auto: true } => run.push((b.id, *level)),
-                BlockKind::Callout { .. } | BlockKind::Column { .. } => {
-                    containers.push(&b.children);
-                    continue;
-                }
-                BlockKind::Table(t) => t.rows.iter().flatten().for_each(|c| containers.push(&c.blocks)),
-                _ => {}
-            }
-            gather(&b.children, run, containers);
-        }
-    }
-    let mut out = HashMap::default();
-    let mut containers = vec![blocks];
-    while let Some(list) = containers.pop() {
-        let mut run = vec![];
-        gather(list, &mut run, &mut containers);
-        let mut levels: Vec<u8> = run.iter().map(|r| r.1).collect();
-        levels.sort_unstable();
-        levels.dedup();
-        let mut o: Vec<u32> = vec![];
-        for (id, level) in run {
-            let d = levels.iter().position(|l| *l == level).unwrap_or(0) + 1;
-            if o.len() < d {
-                o.resize(d, 1);
-            } else {
-                o.truncate(d);
-                o[d - 1] += 1;
-            }
-            let s = if d == 1 { format!("{}.", o[0]) } else { o.iter().map(u32::to_string).collect::<Vec<_>>().join(".") };
-            out.insert(id, s);
-        }
-    }
-    out
-}
-
-/// Marker text for an ordered item at nesting `depth` (1. → a. → i.).
-pub fn ordered_marker(n: u32, depth: usize) -> String {
-    match depth % 3 {
-        0 => format!("{n}."),
-        1 => format!("{}.", alpha(n)),
-        _ => format!("{}.", roman(n)),
-    }
-}
-
-fn alpha(mut n: u32) -> String {
-    let mut s = vec![];
-    while n > 0 {
-        n -= 1;
-        s.push((b'a' + (n % 26) as u8) as char);
-        n /= 26;
-    }
-    s.iter().rev().collect()
-}
-
-fn roman(mut n: u32) -> String {
-    const T: [(u32, &str); 13] = [
-        (1000, "m"), (900, "cm"), (500, "d"), (400, "cd"), (100, "c"), (90, "xc"),
-        (50, "l"), (40, "xl"), (10, "x"), (9, "ix"), (5, "v"), (4, "iv"), (1, "i"),
-    ];
-    let mut s = String::new();
-    for (v, r) in T {
-        while n >= v {
-            s.push_str(r);
-            n -= v;
-        }
-    }
-    s
-}
+pub use fdl_document::numbering::{heading_orders, ordered_marker, ordered_number};
 
 #[cfg(test)]
 mod tests {
@@ -4145,6 +4241,30 @@ mod tests {
 
     fn id(c: &Core, n: usize) -> BlockId {
         c.units()[n].id
+    }
+
+    #[test]
+    fn a_deleted_comment_comes_back_where_it_was() {
+        let mut c = doc("<title>T</title><p>博士奖学金，三年</p><p>第二段</p>");
+        let p = id(&c, 1);
+        c.sel = Selection { anchor: Pos::new(p, 0), head: Pos::new(p, "博士奖学金，".len()) };
+        let a = c.add_comment("eve", RichText::plain("这里")).unwrap();
+        c.sel = Selection { anchor: Pos::new(id(&c, 2), 0), head: Pos::new(id(&c, 2), "第二".len()) };
+        let b = c.add_comment("eve", RichText::plain("那里")).unwrap();
+        c.reply_comment(&a, "bob", RichText::plain("好"));
+        let before = xml(&c);
+        let kept = c.comment_snapshot(&a).unwrap();
+        assert!(c.delete_comment(&a));
+        assert_ne!(xml(&c), before);
+        assert!(c.restore_comment(kept));
+        assert_eq!(xml(&c), before, "the thread, its replies, its place and its anchor");
+        assert_eq!(c.doc.comments.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), [a.as_str(), b.as_str()]);
+        // a reply deleted comes back too
+        let r = c.doc.comments[0].replies[1].id.clone();
+        let kept = c.comment_snapshot(&a).unwrap();
+        assert!(c.delete_reply(&a, &r));
+        assert!(c.restore_comment(kept));
+        assert_eq!(xml(&c), before);
     }
 
     #[test]
@@ -4187,6 +4307,37 @@ mod tests {
         assert!(saved.contains(&format!("{PARA_INDENT}第一行")), "{saved}");
         let again = crate::markdown::parse_file(&saved, "T", None);
         assert_eq!(again.blocks[0].text.text, format!("{PARA_INDENT}第一行"));
+    }
+
+    /// #625: Enter in an indented paragraph starts the next one indented,
+    /// at its end and in its middle; an unindented one, a heading or a
+    /// caret inside the indent don't.
+    #[test]
+    fn enter_carries_the_first_line_indent() {
+        let mut c = doc("<title>T</title><p>\u{3000}\u{3000}一二</p><p>三</p>");
+        let p = id(&c, 1);
+        c.sel = Selection::caret(Pos::new(p, c.text_of(p).unwrap().text.len()));
+        c.enter();
+        let n = c.sel.head.block;
+        assert_eq!(c.text_of(n).unwrap().text, PARA_INDENT);
+        assert_eq!(c.sel.head.offset, PARA_INDENT.len());
+        c.insert_text("新");
+        assert_eq!(c.text_of(n).unwrap().text, format!("{PARA_INDENT}新"));
+        // In the middle: the tail is indented.
+        c.sel = Selection::caret(Pos::new(p, PARA_INDENT.len() + "一".len()));
+        c.enter();
+        assert_eq!(c.text_of(p).unwrap().text, format!("{PARA_INDENT}一"));
+        assert_eq!(c.text_of(c.sel.head.block).unwrap().text, format!("{PARA_INDENT}二"));
+        assert_eq!(c.sel.head.offset, PARA_INDENT.len());
+        // Inside the indent, and in a paragraph without one: as before.
+        c.sel = Selection::caret(Pos::new(p, "\u{3000}".len()));
+        c.enter();
+        assert!(!c.text_of(c.sel.head.block).unwrap().text.starts_with(PARA_INDENT));
+        let q = c.doc.blocks.last().unwrap().id;
+        c.sel = Selection::caret(Pos::new(q, "三".len()));
+        c.enter();
+        assert_eq!(c.text_of(c.sel.head.block).unwrap().text, "");
+        assert!(c.undo());
     }
 
     #[test]
@@ -4321,6 +4472,39 @@ mod tests {
     }
 
     #[test]
+    fn paste_replaces_a_block_selection() {
+        // ⌘A twice, then paste (#632): the whole body is replaced, in one undo step.
+        let src = "<title>T</title><p>one</p><h1>two</h1><p>three</p>";
+        let mut c = doc(src);
+        c.sel = Selection::caret(Pos::new(id(&c, 1), 1));
+        c.select_all();
+        c.select_all();
+        assert!(c.in_block_mode());
+        c.begin_group();
+        c.paste_over_block_sel();
+        c.paste_markdown("new\nlines");
+        c.end_group();
+        let x = xml(&c);
+        assert!(x.contains("new") && x.contains("lines") && !x.contains("one") && !x.contains("two") && !x.contains("three"), "{x}");
+        c.undo();
+        assert_eq!(xml(&c), xml(&doc(src)));
+        // One line over one selected block, and ⌘A once (the paragraph's text).
+        let mut c = doc(src);
+        c.select_block(id(&c, 2));
+        c.begin_group();
+        c.paste_over_block_sel();
+        c.paste_text("x");
+        c.end_group();
+        let x = xml(&c);
+        assert!(x.contains("<p>one</p>") && x.contains("<p>x</p>") && !x.contains("two"), "{x}");
+        let mut c = doc(src);
+        c.sel = Selection::caret(Pos::new(id(&c, 1), 1));
+        c.select_all();
+        c.paste_text("y");
+        assert!(xml(&c).contains("<p>y</p>") && !xml(&c).contains("one"), "{}", xml(&c));
+    }
+
+    #[test]
     fn select_all_twice_deletes_a_folded_tail() {
         let mut c = doc("<title>T</title><h1>a</h1><h2 folded=\"true\">b</h2><p>hidden</p>");
         c.sel = Selection::caret(Pos::new(id(&c, 1), 0));
@@ -4346,7 +4530,7 @@ mod tests {
     fn code_keeps_equations_as_source_and_never_holds_children() {
         let mut c = doc("<title>T</title><p>e <latex>x^2</latex><ul><li>kid</li></ul></p><p>b <b>bold</b></p>");
         let p = id(&c, 1);
-        c.turn_into(&[p], BlockKind::Code { lang: "plaintext".into(), caption: None, wrap: false, show_code: false });
+        c.turn_into(&[p], BlockKind::Code { lang: "plaintext".into(), caption: None, wrap: false, show_code: false, raw: false });
         assert!(xml(&c).starts_with("<title>T</title>\n<pre lang=\"plaintext\"><code>e x^2</code></pre>\n<ul>"), "{}", xml(&c));
         // Deleting into code merges the tail as plain text, its children after the code block.
         let mut c = doc("<title>T</title><pre lang=\"plaintext\"><code>c</code></pre><p>b <b>bold</b><ul><li>kid</li></ul></p>");
@@ -4467,6 +4651,32 @@ mod tests {
             assert_eq!(c.block(a).unwrap().id, a);
             assert_eq!(c.block(b).unwrap().id, b);
         }
+    }
+
+    /// Pictures dropped beside one make a row in their order, left or right, undone at once.
+    #[test]
+    fn dropped_images_beside_make_a_row() {
+        for before in [false, true] {
+            let mut c = doc("<img src=\"a.png\"/><p>after</p>");
+            let a = c.doc.blocks[0].id;
+            let original = xml(&c);
+            let pics = crate::docxml::parse("<title></title><img src=\"x.png\"/><img src=\"y.png\"/>").unwrap().blocks;
+            let (x, y) = (pics[0].id, pics[1].id);
+            assert!(!c.insert_images_beside(vec![Block::text("no")], a, before));
+            assert!(c.insert_images_beside(pics, a, before));
+            let row: Vec<BlockId> = c.doc.blocks[0].children.iter().map(|col| col.children[0].id).collect();
+            assert_eq!(row, if before { vec![x, y, a] } else { vec![a, x, y] });
+            assert_eq!(c.sel.head.block, y);
+            let saved = xml(&c);
+            assert_eq!(crate::docxml::serialize(&crate::docxml::parse(&saved).unwrap()), saved);
+            c.undo();
+            assert_eq!(xml(&c), original);
+        }
+        // Not beside a paragraph.
+        let mut c = doc("<p>text</p>");
+        let p = c.doc.blocks[0].id;
+        let pics = crate::docxml::parse("<title></title><img src=\"x.png\"/>").unwrap().blocks;
+        assert!(!c.insert_images_beside(pics, p, false));
     }
 
     #[test]
@@ -4924,6 +5134,56 @@ mod tests {
         assert_eq!(xml(&c), "<title>T</title>\n<h2>a<b>b</b></h2>\n");
         c.undo();
         assert_eq!(c.text_of(b).unwrap().text, "a**b**");
+    }
+
+    #[test]
+    fn a_divider_in_a_cell_has_a_line_after_it() {
+        // #602: the paragraph after a divider put in a cell is in that cell, not the next one
+        let mut c = doc("<title>T</title><table><colgroup><col width=\"100\"/><col width=\"100\"/></colgroup><tbody><tr><td><p>a</p></td><td><p>b</p></td></tr></tbody></table>");
+        let a = c.units().iter().find(|u| c.is_in_table(u.id)).unwrap().id;
+        c.sel = Selection::caret(Pos::new(a, 1));
+        let d = c.insert_block(Block::new(BlockKind::Divider, RichText::default()));
+        let p = c.ensure_paragraph_after(d);
+        assert_eq!(c.cell_of(p), c.cell_of(a));
+        assert!(xml(&c).contains("<td><p>a</p><hr/><p></p></td><td><p>b</p></td>"), "{}", xml(&c));
+    }
+
+    #[test]
+    fn selected_cells_turn_into_equations() {
+        // 转为公式 on the cell toolbar: each selected cell's words become an equation, in one undo step
+        let src = "<title>T</title><table><colgroup><col width=\"100\"/><col width=\"100\"/><col width=\"100\"/></colgroup><tbody><tr><td><p>a+b</p></td><td><p>x^2</p><p></p></td><td><p>keep</p></td></tr></tbody></table>";
+        let mut c = doc(src);
+        let table = c.doc.blocks[0].id;
+        c.select_cells(crate::editor::table_ops::CellSel { table, anchor: (0, 0), head: (0, 1), kind: crate::editor::table_ops::CellSelKind::Range });
+        assert_eq!(c.cells_to_equations(), 2);
+        let out = xml(&c);
+        assert!(out.contains("<td><p><latex>a+b</latex></p></td><td><p><latex>x^2</latex></p><p></p></td><td><p>keep</p></td>"), "{out}");
+        c.undo();
+        assert!(xml(&c).contains("<td><p>a+b</p></td><td><p>x^2</p><p></p></td>"), "{}", xml(&c));
+    }
+
+    #[test]
+    fn equations_in_table_cells() {
+        // a cell's paragraph takes an equation as the page's does: `$…$` typed, the selection turned
+        let src = "<title>T</title><table><colgroup><col width=\"100\"/><col width=\"100\"/></colgroup><tbody><tr><td><p></p></td><td><p>a+b</p></td></tr></tbody></table>";
+        let mut c = doc(src);
+        let cells: Vec<BlockId> = c.units().iter().filter(|u| c.is_in_table(u.id)).map(|u| u.id).collect();
+        assert_eq!(cells.len(), 2);
+        c.sel = Selection::caret(Pos::new(cells[0], 0));
+        c.insert_text("$x^2$");
+        assert!(c.markdown_inline_shortcut());
+        c.sel = Selection { anchor: Pos::new(cells[1], 0), head: Pos::new(cells[1], 3) };
+        assert!(c.selection_to_equation().is_some());
+        let out = xml(&c);
+        assert!(out.contains("<td><p><latex>x^2</latex></p></td><td><p><latex>a+b</latex></p></td>"), "{out}");
+        // and back from DocxXML and Markdown alike
+        assert_eq!(crate::docxml::serialize(&crate::docxml::parse(&out).unwrap()), out);
+        let md = crate::markdown::write_file(&c.doc, "", None);
+        assert!(md.contains("| $x^2$ | $a+b$ |"), "{md}");
+        let back = crate::markdown::parse_file(&md, "t", None);
+        assert_eq!(crate::markdown::write_file(&back, "", None), md);
+        let BlockKind::Table(t) = &back.blocks[0].kind else { panic!("{md}") };
+        assert_eq!(t.rows[0][1].blocks[0].text.runs[0].marks.inline.as_ref().and_then(Inline::equation), Some("a+b"));
     }
 
     #[test]

@@ -15,6 +15,7 @@ use rusqlite::{Connection, OpenFlags, Statement, TransactionBehavior, params, pa
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
+use crate::vfs::{self, PathExt};
 
 /// `_meta.format`. 2: ids are random (no `next_id`, `next_rec`), `_order`
 /// is a text sort key, a row's times, writers and 自动编号 are columns of
@@ -40,15 +41,16 @@ A Quiet database file. Each of its tables is a SQL table of the same name; its c
 
 /// Make the file (an error if it is there already) and write `base` to it.
 pub fn create(path: &Path, base: &Base) -> Result<()> {
-    if path.exists() { bail!("{} already exists", path.display()); }
-    if let Some(dir) = path.parent() { std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?; }
+    if path.fs_exists() { bail!("{} already exists", path.display()); }
+    if let Some(dir) = path.parent() { vfs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?; }
     let done = (|| {
         let mut conn = open(path, OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE)?;
         let tx = conn.transaction()?;
         write(&tx, base, None)?;
-        Ok(tx.commit()?)
+        tx.commit()?;
+        write_back(&mut conn, path)
     })();
-    if done.is_err() { let _ = std::fs::remove_file(path); }
+    if done.is_err() { let _ = vfs::remove_file(path); }
     done
 }
 
@@ -59,7 +61,8 @@ pub fn save(path: &Path, base: &Base, dirty: &Dirty) -> Result<()> {
     let mut conn = open(path, OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE)?;
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     write(&tx, base, Some(dirty))?;
-    Ok(tx.commit()?)
+    tx.commit()?;
+    write_back(&mut conn, path)
 }
 
 /// Something that changes whenever the file does, to notice another
@@ -68,12 +71,12 @@ pub fn save(path: &Path, base: &Base, dirty: &Dirty) -> Result<()> {
 pub fn stamp(path: &Path) -> Option<u64> {
     use std::hash::{Hash, Hasher};
     use std::io::Read;
-    let meta = std::fs::metadata(path).ok()?;
+    let meta = vfs::metadata(path).ok()?;
     let mut h = std::collections::hash_map::DefaultHasher::new();
     meta.len().hash(&mut h);
-    meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_nanos()).hash(&mut h);
+    meta.modified().ok().and_then(|t| t.duration_since(web_time::UNIX_EPOCH).ok()).map(|d| d.as_nanos()).hash(&mut h);
     let mut head = [0u8; 100];
-    if let Ok(mut f) = std::fs::File::open(path) { let n = f.read(&mut head).unwrap_or(0); head[..n].hash(&mut h); }
+    if let Ok(mut f) = vfs::File::open(path) { let n = f.read(&mut head).unwrap_or(0); head[..n].hash(&mut h); }
     Some(h.finish())
 }
 
@@ -82,19 +85,38 @@ pub fn stamp(path: &Path) -> Option<u64> {
 pub fn is_table_file(path: &Path) -> bool {
     use std::io::Read;
     let mut head = [0u8; 16];
-    let sqlite = std::fs::File::open(path).and_then(|mut f| f.read_exact(&mut head)).is_ok() && &head == b"SQLite format 3\0";
+    let sqlite = vfs::File::open(path).and_then(|mut f| f.read_exact(&mut head)).is_ok() && &head == b"SQLite format 3\0";
     if !sqlite { return false }
-    let Ok(conn) = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX) else { return false };
+    let Ok(conn) = open(path, OpenFlags::SQLITE_OPEN_READ_ONLY) else { return false };
     conn.query_row("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name IN ('_tables', '_fields', '_views', '_meta')", [], |r| r.get::<_, i64>(0)).is_ok_and(|n| n == 4)
 }
 
 fn open(path: &Path, flags: OpenFlags) -> Result<Connection> {
+    #[cfg(not(target_family = "wasm"))]
     let conn = Connection::open_with_flags(path, flags | OpenFlags::SQLITE_OPEN_NO_MUTEX).with_context(|| format!("opening {}", path.display()))?;
+    #[cfg(target_family = "wasm")]
+    let conn = {
+        let mut conn = Connection::open_in_memory()?;
+        match vfs::read(path) {
+            Ok(bytes) => conn.deserialize_read_exact(rusqlite::MAIN_DB, &bytes[..], bytes.len(), flags.contains(OpenFlags::SQLITE_OPEN_READ_ONLY))?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound && flags.contains(OpenFlags::SQLITE_OPEN_CREATE) => {}
+            Err(e) => return Err(e.into()),
+        }
+        conn
+    };
     conn.busy_timeout(std::time::Duration::from_secs(2))?;
     // DELETE, not WAL: one file on disk, nothing left beside it for a sync folder to trip over
     let _ = conn.execute_batch("PRAGMA journal_mode=DELETE; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=OFF;");
     Ok(conn)
 }
+
+#[cfg(target_family = "wasm")]
+fn write_back(conn: &mut Connection, path: &Path) -> Result<()> {
+    crate::store::write_atomic(path, &conn.serialize(rusqlite::MAIN_DB)?)
+}
+
+#[cfg(not(target_family = "wasm"))]
+fn write_back(_conn: &mut Connection, _path: &Path) -> Result<()> { Ok(()) }
 
 /// `name` as an SQL identifier.
 fn q(name: &str) -> String { format!("\"{}\"", name.replace('"', "\"\"")) }
@@ -394,6 +416,7 @@ pub fn rewrite_notes(path: &Path, f: impl Fn(&str) -> Option<String>) -> Result<
         if stamped.is_err() { tx.execute(&format!("UPDATE {} SET {} = ? WHERE rowid = ?", q(t), q(c)), params![new, id])?; }
     }
     tx.commit()?;
+    write_back(&mut conn, path)?;
     Ok(changes.len())
 }
 
@@ -412,7 +435,7 @@ pub fn replace_text(path: &Path, from: &str, to: &str) -> Result<usize> {
     }
     tx.commit()?;
     // the old text gone from the file too, not left in its free pages
-    if n > 0 { conn.execute_batch("VACUUM")?; }
+    if n > 0 { conn.execute_batch("VACUUM")?; write_back(&mut conn, path)?; }
     Ok(n)
 }
 

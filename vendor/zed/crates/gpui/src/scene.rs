@@ -751,6 +751,15 @@ pub struct Quad {
     pub border_widths: Edges<ScaledPixels>,
 }
 
+impl Quad {
+    /// Rows of the viewport to copy before painting this backdrop quad.
+    pub fn backdrop_rows(&self, height: u32) -> Range<u32> {
+        let top = (self.bounds.top().0.floor() as u32).min(height);
+        let bottom = (self.bounds.bottom().0.ceil() as u32).min(height);
+        top..bottom
+    }
+}
+
 impl From<Quad> for Primitive {
     fn from(quad: Quad) -> Self {
         Primitive::Quad(quad)

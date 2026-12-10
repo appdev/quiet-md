@@ -1,9 +1,9 @@
-// quiet.md: the static pages under public/, plus /api/stars, the repository's GitHub stars from
+// Static pages under public/, plus /api/stars, the repository's GitHub stars from
 // here (cached an hour at the edge) so every reader gets them: the browser no longer asks GitHub,
 // whose unauthenticated limit (60 an hour per address) left readers behind shared addresses on
 // the number baked into the page.
-const REPO = "https://api.github.com/repos/s1dashu/quiet-md";
-const SHIELDS = "https://img.shields.io/github/stars/s1dashu/quiet-md.json";
+const REPO = "https://api.github.com/repos/appdev/QingYu";
+const SHIELDS = "https://img.shields.io/github/stars/appdev/QingYu.json";
 
 export default {
   async fetch(req, env, ctx) {

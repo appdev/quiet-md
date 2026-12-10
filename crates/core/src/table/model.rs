@@ -677,6 +677,9 @@ pub struct Base {
     pub ids: IdGen,
     /// Who the edits made now are by: not saved as such, stamped on the records they touch.
     pub writer: Writer,
+    /// Cells shown as they were read and never changed (a 文件夹表's values its column's type
+    /// can't hold: a word among numbers, nested YAML). Not saved.
+    pub locked: HashSet<(RecId, FieldId)>,
 }
 
 impl Base {

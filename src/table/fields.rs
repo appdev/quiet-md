@@ -181,9 +181,11 @@ fn confirm(v: &mut TableView, window: &mut Window, cx: &mut Context<TableView>) 
     // a 笔记 column: the table lives in a folder of its own from here on, its notes beside it
     match orig {
         Some(old) => {
-            v.edit(cx, |d| {
+            // a 文件夹表's column renamed or retyped rewrites its pages: asked first (`pages_ask`)
+            v.edit_pages(crate::settings::tr("修改列", "Change column"), false, cx, move |d| {
+                let mut opts = opts.clone();
                 for o in &mut opts.options { if o.id == 0 { o.id = d.base.new_id(); } }
-                d.change_field(tid, Field { id: old.id, name, ty, opts, desc: old.desc })
+                d.change_field(tid, Field { id: old.id, name: name.clone(), ty, opts, desc: old.desc.clone() });
             });
         }
         None => {

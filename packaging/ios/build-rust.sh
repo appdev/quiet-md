@@ -1,13 +1,9 @@
 #!/bin/zsh
 # The Xcode project's build phase (project.yml): builds the app's Rust binary for the device and
-# puts it in the bundle as its executable, with its dSYM beside it. QUIET_CLOUD_API comes from
-# Config/<configuration>.xcconfig (Release: the service, Debug: staging) and is built in. The
-# Google desktop client's secret is never built into an Xcode build: iOS signs in with its own
-# client (GOOGLE_IOS_CLIENT_ID in Info.plist).
+# puts it in the bundle as its executable, with its dSYM beside it.
 set -e
 cd "$SRCROOT/../.."
-unset QUIET_GOOGLE_DESKTOP_SECRET QUIET_GOOGLE_DESKTOP_CLIENT_ID QUIET_CLOUD_TEST_SECRET QUIET_CLOUD_TEST_EMAIL
-export QUIET_CLOUD_API IPHONEOS_DEPLOYMENT_TARGET=17.0
+export IPHONEOS_DEPLOYMENT_TARGET=17.0
 # Xcode's environment points the C toolchain at its own SDK settings; cargo picks its own.
 unset SDKROOT LLVM_TARGET_TRIPLE_SUFFIX
 export CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-6}

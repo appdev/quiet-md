@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}};
 use std::task::{Poll, Waker};
 use std::time::Duration;
+use std::{cell::RefCell, rc::{Rc, Weak}};
 
 /// Set by the system's callback (any thread), taken by the waiting loop.
 #[derive(Default)]
@@ -44,12 +45,18 @@ pub struct Target { pub path: PathBuf, pub deep: bool }
 
 pub struct Watch {
     signal: Arc<Signal>,
-    targets: Vec<Target>,
-    os: Option<os::Streams>,
+    held: Rc<RefCell<Held>>,
     covered: bool,
 }
 
-thread_local! { static WATCHES: std::cell::RefCell<Vec<std::sync::Weak<Signal>>> = const { std::cell::RefCell::new(Vec::new()) }; }
+/// What a watch follows and the system's streams for it (none once `let_go` dropped them).
+#[derive(Default)]
+struct Held { targets: Vec<Target>, os: Option<os::Streams> }
+
+thread_local! {
+    static WATCHES: RefCell<Vec<std::sync::Weak<Signal>>> = const { RefCell::new(Vec::new()) };
+    static HELD: RefCell<Vec<Weak<RefCell<Held>>>> = const { RefCell::new(Vec::new()) };
+}
 
 /// What the windows follow changed (a top-level folder added, removed, renamed or back; a document
 /// opened from outside them): every window's loop looks again and follows the new set.
@@ -57,23 +64,42 @@ pub fn look_again() {
     WATCHES.with(|w| w.borrow_mut().retain(|s| s.upgrade().map(|s| s.fire()).is_some()));
 }
 
+/// Before the folder at `path` is renamed or moved away: on Windows an open handle on it or on a
+/// folder inside it stops that (os error 5, a top-level folder's 重命名 and a twin put away failed
+/// from 0.2.2 to 0.2.3), so every watch on the main thread drops its streams that hold one. They
+/// come back at the next look (`look_again`, which the caller sends once it's done, moved or not).
+pub fn let_go(path: &Path) { if cfg!(windows) { drop_under(path) } }
+
+/// Every watch's streams on the main thread that follow `path` or a folder inside it, dropped.
+fn drop_under(path: &Path) {
+    HELD.with(|h| h.borrow_mut().retain(|held| {
+        let Some(held) = held.upgrade() else { return false };
+        let Ok(mut held) = held.try_borrow_mut() else { return true };
+        if held.targets.iter().any(|t| t.path.starts_with(path)) { held.os = None; }
+        true
+    }));
+}
+
 impl Default for Watch {
     fn default() -> Self {
         let signal = Arc::new(Signal::default());
         WATCHES.with(|w| w.borrow_mut().push(Arc::downgrade(&signal)));
-        Watch { signal, targets: vec![], os: None, covered: false }
+        let held = Rc::new(RefCell::new(Held::default()));
+        HELD.with(|h| h.borrow_mut().push(Rc::downgrade(&held)));
+        Watch { signal, held, covered: false }
     }
 }
 
 impl Watch {
     /// Follows `targets` from now on (the same set again changes nothing).
     pub fn follow(&mut self, targets: Vec<Target>) {
-        if targets == self.targets && (self.os.is_some() || targets.is_empty()) { return }
-        self.os = None;
-        self.targets = targets;
-        let (os, covered) = os::Streams::start(&self.targets, self.signal.clone());
-        self.os = os;
-        self.covered = covered && !self.targets.is_empty();
+        let mut held = self.held.borrow_mut();
+        if targets == held.targets && (held.os.is_some() || targets.is_empty()) { return }
+        held.os = None;
+        held.targets = targets;
+        let (os, covered) = os::Streams::start(&held.targets, self.signal.clone());
+        held.os = os;
+        self.covered = covered && !held.targets.is_empty();
     }
 
     /// Whether the system reports every change under the targets, so a look after a long
@@ -118,7 +144,7 @@ mod os {
 
     type StreamRef = *mut c_void;
     #[repr(C)]
-    struct Context { version: isize, info: *mut c_void, retain: *const c_void, release: *const c_void, copy_description: *const c_void }
+    struct Context { version: isize, info: *mut c_void, retain: *const c_void, release: Option<extern "C" fn(*const c_void)>, copy_description: *const c_void }
     type Callback = extern "C" fn(StreamRef, *mut c_void, usize, *mut c_void, *const u32, *const u64);
     #[link(name = "CoreServices", kind = "framework")]
     unsafe extern "C" {
@@ -137,7 +163,11 @@ mod os {
 
     struct Shared { signal: Arc<Signal>, targets: Vec<Target> }
 
-    pub struct Streams { stream: StreamRef, shared: *mut Shared }
+    pub struct Streams { stream: StreamRef }
+
+    /// FSEvents lets go of `Shared` itself once the stream is gone and no callback can run any
+    /// more: one queued on the dispatch queue may still come after `Drop` stopped the stream.
+    extern "C" fn release(info: *const c_void) { drop(unsafe { Box::from_raw(info as *mut Shared) }); }
 
     extern "C" fn callback(_: StreamRef, info: *mut c_void, n: usize, paths: *mut c_void, _: *const u32, _: *const u64) {
         let shared = unsafe { &*(info as *const Shared) };
@@ -158,7 +188,7 @@ mod os {
             let targets: Vec<Target> = targets.iter().map(|t| Target { path: t.path.canonicalize().unwrap_or_else(|_| t.path.clone()), deep: t.deep }).collect();
             let paths = CFArray::from_CFTypes(&targets.iter().map(|t| CFString::new(&t.path.to_string_lossy())).collect::<Vec<_>>());
             let shared = Box::into_raw(Box::new(Shared { signal, targets }));
-            let mut ctx = Context { version: 0, info: shared as *mut c_void, retain: std::ptr::null(), release: std::ptr::null(), copy_description: std::ptr::null() };
+            let mut ctx = Context { version: 0, info: shared as *mut c_void, retain: std::ptr::null(), release: Some(release), copy_description: std::ptr::null() };
             unsafe {
                 // 0.1 s: a burst of writes (a sync, an agent saving often) is one look.
                 let stream = FSEventStreamCreate(std::ptr::null(), callback, &mut ctx, paths.as_concrete_TypeRef() as *const c_void, SINCE_NOW, 0.1, NO_DEFER | WATCH_ROOT);
@@ -167,10 +197,9 @@ mod os {
                 if FSEventStreamStart(stream) == 0 {
                     FSEventStreamInvalidate(stream);
                     FSEventStreamRelease(stream);
-                    drop(Box::from_raw(shared));
                     return (None, false);
                 }
-                (Some(Streams { stream, shared }), true)
+                (Some(Streams { stream }), true)
             }
         }
     }
@@ -178,11 +207,10 @@ mod os {
     impl Drop for Streams {
         fn drop(&mut self) {
             unsafe {
-                // Invalidate waits for a callback in progress; none runs after it.
+                // `Shared` goes with the stream (`release`), not here.
                 FSEventStreamStop(self.stream);
                 FSEventStreamInvalidate(self.stream);
                 FSEventStreamRelease(self.stream);
-                drop(Box::from_raw(self.shared));
             }
         }
     }
@@ -312,6 +340,56 @@ mod tests {
         assert!(!fired(&w), "a write elsewhere");
         std::fs::write(inside.join("a.md"), "x").unwrap();
         assert!(fired(&w), "a write under the folder");
+        drop(w);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// A followed folder, and one holding a followed folder, can be renamed once let go (on
+    /// Windows the watch's open handles refused it), and the next follow takes them up again.
+    #[cfg(any(target_os = "macos", windows))]
+    #[test]
+    fn a_followed_folder_let_go_can_be_renamed() {
+        let root = std::env::temp_dir().join(format!("quiet-watch-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(root.join("top/.quiet")).unwrap();
+        let mut w = Watch::default();
+        let targets = |top: &str| vec![Target { path: root.join(top), deep: true }, Target { path: root.join(top).join(".quiet"), deep: false }];
+        w.follow(targets("top"));
+        drop_under(&root.join("top"));
+        assert!(w.held.borrow().os.is_none());
+        std::fs::rename(root.join("top"), root.join("renamed")).unwrap();
+        w.follow(targets("renamed"));
+        assert!(w.held.borrow().os.is_some() && w.covers());
+        let_go(&root.join("renamed"));
+        w.follow(targets("renamed"));
+        assert!(w.held.borrow().os.is_some(), "followed again after letting go");
+        drop(w);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// A move that fails once let go (the name taken) still wakes the loop (`look_again`, sent
+    /// either way), which follows the same folder again and hears what is written there next.
+    #[cfg(any(target_os = "macos", windows))]
+    #[test]
+    fn a_failed_move_after_let_go_is_followed_again() {
+        let root = std::env::temp_dir().join(format!("quiet-watch-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(root.join("top")).unwrap();
+        std::fs::create_dir_all(root.join("taken")).unwrap();
+        std::fs::write(root.join("taken/x.md"), "x").unwrap();
+        let mut w = Watch::default();
+        let targets = vec![Target { path: root.join("top"), deep: true }];
+        w.follow(targets.clone());
+        drop_under(&root.join("top"));
+        assert!(std::fs::rename(root.join("top"), root.join("taken")).is_err());
+        w.signal.hit.store(false, Ordering::Release);
+        look_again();
+        assert!(w.signal.hit.swap(false, Ordering::AcqRel), "the loop wakes");
+        w.follow(targets);
+        assert!(w.held.borrow().os.is_some() && w.covers());
+        std::thread::sleep(Duration::from_millis(300));
+        w.signal.hit.store(false, Ordering::Release);
+        std::fs::write(root.join("top/a.md"), "x").unwrap();
+        let s = w.signal.clone();
+        assert!((0..40).any(|_| { std::thread::sleep(Duration::from_millis(50)); s.hit.swap(false, Ordering::AcqRel) }), "a write after it is heard");
         drop(w);
         std::fs::remove_dir_all(&root).unwrap();
     }

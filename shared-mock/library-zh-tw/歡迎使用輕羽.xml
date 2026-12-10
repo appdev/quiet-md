@@ -1,0 +1,51 @@
+<title>歡迎使用輕羽</title>
+<p>輕羽是一個安靜記筆記的地方。不用注冊賬號，也沒有雲端空間：每篇文檔都是 Mac 上的一個文件。隨手記下一個想法也好，用標題、列表、表格、代碼和圖片梳理一件複雜的事也好，都可以在這裡完成。</p>
+<p>這組指南大約十分鐘就能帶你熟悉輕羽。它們本身就是用輕羽寫的，你看到的每一種排版都可以自己做出來。<b>儘管放心修改。</b>它們是可以動手練習的示例，而不是只讀的說明書。</p>
+<callout emoji="💡" background-color="light-blue" border-color="blue"><p>最好的學習方式是邊讀邊試。想找一塊空白的地方隨便練習，按 <code>⌘ N</code> 新建一篇文檔即可。</p></callout>
+<h1>認識界面</h1>
+<img src=".assets/guides/home.jpg" caption="文件夾：所有文檔一目瞭然" align="center"/>
+<p>窗口主要分為兩個區域。</p>
+<ol><li><b>側欄</b>包含置頂、你的文件夾和設置。文件夾右側顯示文檔數量。按 <code>⌘ ⌥ B</code> 可以展開或收起側欄。</li><li><b>文檔</b>是中間白色的書寫區域。桌面版頂欄標題下方顯示所屬文件夾，點擊返回箭頭可打開該文件夾。右側是更多、搜索和新建按鈕。</li></ol>
+<p>帶標題的文檔還會在頁面左上方顯示<b>目錄</b>。點擊某個標題即可跳轉過去；滾動頁面時，當前所在的章節會高亮顯示。</p>
+<h1>上手五分鐘</h1>
+<p>跟著下面的清單做一遍。點擊復選框可以把一項標記為完成，也可以把光標放在這一項上按 <code>⌘ Enter</code>。</p>
+<checkbox done="true">打開這篇指南</checkbox>
+<checkbox done="false">按 <code>⌘ N</code> 新建一篇文檔，並給它起個標題</checkbox>
+<checkbox done="false">在空行輸入 <code>/</code>，插入一個任務</checkbox>
+<checkbox done="false">選中幾個字，用浮動工具欄把它們設為粗體</checkbox>
+<checkbox done="false">輸入 <code>## </code>，把這一行變成二級標題</checkbox>
+<checkbox done="false">按 <code>⌘ J</code>，搜索“表格”，然後打開 <cite type="doc" href="文檔/表格、分欄、代碼與公式.xml" file-type="docx">表格、分欄、代碼與公式</cite></checkbox>
+<checkbox done="false">在側欄右鍵點擊一篇文檔，把它置頂</checkbox>
+<p>修改會在你停頓片刻後自動保存。如果保存失敗，頂部會顯示錯誤提示，方便你在離開文檔之前處理好。</p>
+<h1>三種書寫方式</h1>
+<grid><column width-ratio="0.3333"><h3>斜槓命令</h3><p>在空行輸入 <code>/</code> 插入一個塊。繼續輸入可以篩選，試試 <code>/表格</code> 或 <code>/代碼</code>。</p></column><column width-ratio="0.3333"><h3>Markdown</h3><p>輸入 <code># </code> 得到標題，輸入 <code>- </code> 得到列表。用 <code>**粗體**</code> 把文字包起來，輸完結尾的符號就會變成<b>粗體</b>。</p></column><column width-ratio="0.3334"><h3>快捷鍵</h3><p>用 <code>⌘ B</code> 設為粗體，用 <code>⌘ ⌥ 1</code> 設為標題。按 <code>⌘ /</code> 可以查看所有快捷鍵。</p></column></grid>
+<h1>瀏覽指南</h1>
+<p>可以按順序讀，也可以直接跳到需要的那一篇。在側欄里，它們分在“文檔”“Markdown 文件”“畫板”“數據庫”和“日常使用”幾個文件夾中；“Markdown 文件”“畫板”“數據庫”里各放著一個可以動手試的真實文件。</p>
+<table><colgroup><col width="300"/><col width="390"/></colgroup><thead><tr><th><p>指南</p></th><th><p>你會學到</p></th></tr></thead><tbody>
+<tr><td><p><cite type="doc" href="文檔/書寫：文字、列表與高亮塊.xml" file-type="docx">書寫：文字、列表與高亮塊</cite></p></td><td><p>標題、文字樣式、顏色、鏈接、列表、任務、引用、高亮塊、提醒和按鈕</p></td></tr>
+<tr><td><p><cite type="doc" href="文檔/表格、分欄、代碼與公式.xml" file-type="docx">表格、分欄、代碼與公式</cite></p></td><td><p>表格和表格標題、分欄、代碼塊、Mermaid 圖和 LaTeX 公式</p></td></tr>
+<tr><td><p><cite type="doc" href="文檔/圖片、附件與封面.xml" file-type="docx">圖片、附件與封面</cite></p></td><td><p>圖片、裁剪、附件、文檔圖標和封面</p></td></tr>
+<tr><td><p><cite type="doc" href="Markdown 文件/輕羽里的 Markdown.xml" file-type="docx">輕羽里的 Markdown</cite></p></td><td><p>原位編輯 Markdown 文件、和 Obsidian 共用一個庫、Markdown 快捷寫法、導出和轉換格式</p></td></tr>
+<tr><td><p><cite type="doc" href="畫板/畫板：圖表與草圖.xml" file-type="docx">畫板：圖表與草圖</cite></p></td><td><p>在畫板上畫圖形、連接箭頭、便簽和草圖</p></td></tr>
+<tr><td><p><cite type="doc" href="數據庫/數據庫：記錄、字段與篩選.xml" file-type="docx">數據庫：記錄、字段與篩選</cite></p></td><td><p>帶類型字段的記錄、篩選、排序和分組</p></td></tr>
+<tr><td><p><cite type="doc" href="日常使用/整理與查找筆記.xml" file-type="docx">整理與查找筆記</cite></p></td><td><p>文件夾、排序、置頂、反向鏈接、後退與前進、搜索、閱讀模式、專注寫作和回收站</p></td></tr>
+<tr><td><p><cite type="doc" href="日常使用/導入、導出與備份.xml" file-type="docx">導入、導出與備份</cite></p></td><td><p>導入（包括從其他應用導入）、導出、打印、備份和遷移文檔</p></td></tr>
+<tr><td><p><cite type="doc" href="日常使用/個性化：主題與快捷鍵.xml" file-type="docx">個性化：主題與快捷鍵</cite></p></td><td><p>主題、自定義 CSS、快捷鍵、快速筆記、Vim 編輯模式、軟件更新和界面語言</p></td></tr>
+</tbody></table>
+<p>輕羽的新版本可能帶來更新過的指南。在 設置 › 關於 中點“導入最新的開始指南”，會把它放進一個新文件夾，這些指南和你的文檔保持不變。</p>
+<h1>值得記住的快捷鍵</h1>
+<table><colgroup><col width="210"/><col width="480"/></colgroup><tbody>
+<tr><td><p><code>⌘ N</code> / <code>⌘ J</code></p></td><td><p>新建文檔 / 搜索文檔</p></td></tr>
+<tr><td><p><code>/</code> / <code>⌘ F</code></p></td><td><p>插入塊 / 在當前文檔內查找</p></td></tr>
+<tr><td><p><code>⌘ B</code> / <code>⌘ I</code> / <code>⌘ U</code></p></td><td><p>粗體 / 斜體 / 下划線</p></td></tr>
+<tr><td><p><code>⌘ K</code></p></td><td><p>添加或編輯鏈接</p></td></tr>
+<tr><td><p><code>Tab</code> / <code>⇧ Tab</code></p></td><td><p>縮進 / 取消縮進</p></td></tr>
+<tr><td><p><code>⌘ Z</code> / <code>⌘ ⇧ Z</code></p></td><td><p>撤銷 / 重做</p></td></tr>
+<tr><td><p><code>⌘ [</code> / <code>⌘ ]</code></p></td><td><p>後退 / 前進到打開過的文檔</p></td></tr>
+<tr><td><p><code>⌘ ⌥ B</code> / <code>⌘ /</code></p></td><td><p>展開或收起側欄 / 查看快捷鍵</p></td></tr>
+</tbody></table>
+<h1>筆記完全屬於你</h1>
+<p>你的文檔保存在 <code>~/Documents/Quiet Notes</code>。每篇文檔都是以標題命名的一個文件，圖片和附件保存在隱藏的 <code>.assets</code> 文件夾里。用時間機器備份整個文件夾，或者把它拷到另一台 Mac 上即可。</p>
+<blockquote><p>在本地書寫和閱讀筆記都不需要聯網。加載網絡圖片時會訪問網絡，是否自動下載可以在設置里控制。</p></blockquote>
+<p>備份和遷移的詳細說明，請看 <cite type="doc" href="日常使用/導入、導出與備份.xml" file-type="docx">導入、導出與備份</cite>。</p>
+<hr/><p align="center">準備好了嗎？打開 <cite type="doc" href="文檔/書寫：文字、列表與高亮塊.xml" file-type="docx">書寫：文字、列表與高亮塊</cite>。</p>

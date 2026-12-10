@@ -68,7 +68,7 @@ jobs:
           cache-on-failure: true
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
-      # Debug profile: only type-checks and lints, so it is much faster than check.py's release clippy.
+      # Debug profile: only type-checks and lints, so it is much faster than check.py --full's release clippy.
       - name: Clippy
         env:
           # mingw on 22.04 targets an old Windows by default; sqlite needs Vista+ APIs (GetTickCount64).
@@ -154,7 +154,7 @@ jobs:
 
       - name: Tests, bundled guides and clippy
         if: steps.filter.outputs.skip != 'true'
-        run: scripts/check.sh
+        run: scripts/check.sh --full
 
       # Three devices syncing through a bad network, many more seeds than check.sh's four
       # (docs/testing/cloud-sync-matrix.md).
@@ -264,7 +264,7 @@ jobs:
           Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64'
           & cargo build --release --locked
           if ($LASTEXITCODE -ne 0) { throw 'Windows build failed' }
-          & python scripts/check.py
+          & python scripts/check.py --full
           if ($LASTEXITCODE -ne 0) { throw 'Windows checks failed' }
           & scripts/package-windows.ps1 -Iscc "${env:ProgramFiles(x86)}/Inno Setup 6/ISCC.exe"
           if ($LASTEXITCODE -ne 0) { throw 'Windows packaging failed' }
@@ -308,9 +308,6 @@ jobs:
     if: needs.gate.outputs.full == 'true'
     runs-on: ubuntu-22.04
     timeout-minutes: 45
-    # The AppImage shipped with a release comes from this job: build Google sign-in's desktop secret in (signin.rs).
-    env:
-      QUIET_GOOGLE_DESKTOP_SECRET: ${{ secrets.QUIET_GOOGLE_DESKTOP_SECRET }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -331,7 +328,7 @@ jobs:
         if: steps.filter.outputs.skip != 'true'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libfontconfig1-dev libfreetype6-dev libwayland-dev libx11-xcb-dev libvulkan-dev libssl-dev python3 imagemagick fonts-noto-core fonts-noto-cjk
+          sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libfontconfig1-dev libfreetype6-dev libwayland-dev libx11-xcb-dev libvulkan-dev libssl-dev python3 imagemagick fonts-noto-core fonts-noto-cjk xvfb xauth mesa-vulkan-drivers
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         if: steps.filter.outputs.skip != 'true'
@@ -349,19 +346,32 @@ jobs:
 
       - name: Tests, bundled guides and clippy
         if: steps.filter.outputs.skip != 'true'
-        run: python3 scripts/check.py
+        run: python3 scripts/check.py --full
 
-      # The website's demo and the web client (web/README.md) build the app and the sync worker for wasm32; type-check it so it can't break unnoticed.
+      # The website's demo uses this wasm32 build.
       - name: Web (wasm32) check
         if: steps.filter.outputs.skip != 'true'
         run: |
           rustup target add wasm32-unknown-unknown
           cargo check --locked --target wasm32-unknown-unknown --bin quiet_md
-          cargo check --locked --target wasm32-unknown-unknown -p quiet_web_sync
 
       - name: Verify Linux package
         if: steps.filter.outputs.skip != 'true'
         run: scripts/package-linux.sh
+
+      - name: Release self-test under Xvfb
+        if: steps.filter.outputs.skip != 'true'
+        run: xvfb-run -a -s '-screen 0 1280x960x24' target/release/quiet_md --self-test self-test/linux-x64
+
+      - name: Upload Linux self-test report
+        if: always() && steps.filter.outputs.skip != 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: self-test-linux
+          path: |
+            self-test/
+            !self-test/**/文档库 Library/
+          if-no-files-found: ignore
 
       - name: Build and inspect AppImage
         if: steps.filter.outputs.skip != 'true'
@@ -385,9 +395,6 @@ jobs:
     if: needs.gate.outputs.full == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
-    # Google sign-in's browser fallback (signin.rs), as the Linux job builds it in.
-    env:
-      QUIET_GOOGLE_DESKTOP_SECRET: ${{ secrets.QUIET_GOOGLE_DESKTOP_SECRET }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 

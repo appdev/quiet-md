@@ -1,5 +1,5 @@
 //! 设置 › Agent: how to let an AI agent (Claude Code, Codex, …)
-//! read and write the library: the skill and the `quiet` CLI it drives, a
+//! read and write the library: the skill and the `qingyu` CLI it drives, a
 //! pair. First the line that installs the skill (`npx skills add`, pasted to
 //! the agent), then a sentence that has the agent set up both by following
 //! docs/AGENT_INSTALL.md, then the CLI.
@@ -18,27 +18,26 @@ const GUIDE: &str = "https://github.com/s1dashu/quiet-md/blob/main/docs/AGENT_IN
 
 /// The sentence to paste to the agent.
 fn prompt() -> String {
-    crate::localized_format!("按照 {} 安装 Quiet 的 skill 和 CLI。", "Install the Quiet skill and CLI by following {}", GUIDE)
+    crate::localized_format!("按照 {} 安装轻羽的 skill 和 CLI。", "Install the QingYu skill and CLI by following {}", GUIDE)
 }
 
 /// The skill's install line (Vercel's `skills` CLI, the agents' common installer).
 const SKILL_ADD: &str = "npx skills add s1dashu/quiet-md";
 
-/// The `quiet` beside the app's own binary (in the .app on macOS, the install
-/// folder on Windows, `bin/` on Linux).
+/// The `qingyu` command beside the app's own binary in the macOS bundle.
 #[cfg(target_os = "macos")]
 fn bundled_cli() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
-    let p = exe.parent()?.join(if cfg!(windows) { "quiet.exe" } else { "quiet" });
+    let p = exe.parent()?.join("qingyu");
     p.is_file().then_some(p)
 }
 
 /// macOS: the link 安装命令行工具 makes, in a folder of the user's own (no
 /// administrator password).
 #[cfg(target_os = "macos")]
-fn link_path() -> Option<PathBuf> { dirs::home_dir().map(|h| h.join(".local/bin/quiet")) }
+fn link_path() -> Option<PathBuf> { dirs::home_dir().map(|h| h.join(".local/bin/qingyu")) }
 
-/// Whether `quiet` in the link folder is this app's.
+/// Whether `qingyu` in the link folder is this app's.
 #[cfg(target_os = "macos")]
 fn linked() -> bool {
     match (link_path().and_then(|l| std::fs::canonicalize(l).ok()), bundled_cli().and_then(|b| std::fs::canonicalize(b).ok())) { (Some(a), Some(b)) => a == b, _ => false }
@@ -88,7 +87,7 @@ fn small(s: &'static str) -> Div { div().text_size(px(geo().text_xs)).line_heigh
 
 /// 设置 › Agent: the skill's install line, a prompt for the agent, the CLI.
 pub(crate) fn page(cx: &mut Context<Workspace>) -> AnyElement {
-    let skill = part(tr("安装 Skill", "Install the skill"), Some(tr("推荐", "Recommended")), tr("把这行粘贴给你的 Agent，它会自己装好，之后就知道怎么用 Quiet。", "Paste this line to your agent. It installs itself and learns how to use Quiet."), vec![
+    let skill = part(tr("安装 Skill", "Install the skill"), Some(tr("推荐", "Recommended")), tr("把这行粘贴给你的 Agent，它会自己装好，之后就知道怎么用轻羽。", "Paste this line to your agent. It installs itself and learns how to use QingYu."), vec![
         code("copy-skill", SKILL_ADD.into(), cx).into_any_element(),
     ]);
     let ask = part(tr("让 Agent 帮你安装", "Let your agent set it up"), None, tr("或者把这句话发给你的 Agent。", "Or copy this to your agent."), vec![
@@ -108,13 +107,13 @@ pub(crate) fn page(cx: &mut Context<Workspace>) -> AnyElement {
             .into_any_element())
     };
     #[cfg(target_os = "windows")]
-    let platform = Some(small(tr("安装程序已把 quiet 加入 PATH，新开的终端里就能用。", "The installer puts quiet on your PATH; open a new terminal to use it.")).into_any_element());
+    let platform = Some(small(tr("安装程序已把 qingyu 加入 PATH，新开的终端里就能用。", "The installer puts qingyu on your PATH; open a new terminal to use it.")).into_any_element());
     #[cfg(target_os = "linux")]
-    let platform = Some(small(tr("quiet 在安装包的 bin 文件夹里，和 Quiet 放在一起。", "quiet is in the package's bin folder, beside Quiet.")).into_any_element());
+    let platform = Some(small(tr("qingyu 在安装包的 bin 文件夹里，和轻羽放在一起。", "qingyu is in the package's bin folder, beside QingYu.")).into_any_element());
     #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
     let platform: Option<AnyElement> = None;
-    let cli_body = platform.into_iter().chain([code("copy-cli", tr("quiet ls\nquiet read 文件夹/文档\nquiet help", "quiet ls\nquiet read Folder/Note\nquiet help").into(), cx).into_any_element()]).collect();
-    let cli = part("CLI", None, tr("Skill 配套的命令行工具：在终端里用 quiet 命令列出、读写、搜索文档和数据库。", "The command the skill uses: list, read, write and search documents and databases with quiet."), cli_body);
+    let cli_body = platform.into_iter().chain([code("copy-cli", tr("qingyu ls\nqingyu read 文件夹/文档\nqingyu help", "qingyu ls\nqingyu read Folder/Note\nqingyu help").into(), cx).into_any_element()]).collect();
+    let cli = part("CLI", None, tr("Skill 配套的命令行工具：在终端里用 qingyu 命令列出、读写、搜索文档和数据库。", "The command the skill uses: list, read, write and search documents and databases with qingyu."), cli_body);
     // 改动记录 (docs/design/agent-safety-net.md): every folder an agent edits starts its history without asking
     #[cfg(not(target_family = "wasm"))]
     let always = fdl_core::git_history::Choices::load().always;

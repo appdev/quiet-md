@@ -1,5 +1,5 @@
 //! 自动更新. A copy installed from a release package reads
-//! `https://download.quiet.md/latest/update-<platform>.json` (written last by
+//! `https://download.qynotes.com/quiet-md/latest/update-<platform>.json` (written last by
 //! scripts/publish-downloads.sh) 10s after launch and every 12h while
 //! 自动检查更新 is on; 检查更新… asks at once. A newer version downloads in the
 //! background without a word (no progress, no toast): the package is fetched
@@ -21,7 +21,7 @@
 //! does the same once: download quietly, then the pill.
 //!
 //! The manifest itself is not signed, so what it may say is narrowed (#41): the
-//! package must come from download.quiet.md over HTTPS (redirects included), and
+//! package must come from download.qynotes.com/quiet-md over HTTPS, and
 //! its signature's trusted comment must name that package, version and all.
 //!
 //! 强制更新 (docs/UPDATES.md): `latest/policy.json`, signed with the same key,
@@ -45,10 +45,10 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-const BASE: &str = "https://download.quiet.md/latest";
+const BASE: &str = "https://download.qynotes.com/quiet-md/latest";
 /// Where every package lives (`v<version>/<name>`); a manifest naming any
 /// other host is refused.
-const PACKAGES: &str = "https://download.quiet.md/";
+const PACKAGES: &str = "https://download.qynotes.com/quiet-md/";
 const KEY: &str = match option_env!("QUIET_MD_UPDATE_PUBKEY") { Some(k) => k, None => include_str!("../packaging/update-key.pub") };
 
 #[derive(Clone, Debug, PartialEq, Deserialize, serde::Serialize)]
@@ -269,7 +269,7 @@ pub fn install(cx: &mut App) {
 }
 
 /// Where a copy that cannot update itself gets the new version.
-const WEBSITE: &str = "https://quiet.md";
+const WEBSITE: &str = "https://qynotes.com";
 
 fn install_failed(e: &str, cx: &mut App) {
     use crate::settings::tr;
@@ -456,8 +456,8 @@ pub fn prompt(window: &mut Window, cx: &mut Context<crate::app::Workspace>) -> O
     let state = state(cx);
     if blocking(cx) {
         let State::Ready(m, _) = &state else { return None };
-        let body = crate::localized_format!("这个版本需要更新后才能继续使用。{} 已下载好，重启即可完成更新，打开的文档会先保存。", "This version must be updated before you continue. Version {} is downloaded; Quiet restarts to finish, and open documents are saved first.", m.version);
-        let dialog = Dialog::alert("forced-update-dialog").title(tr("需要更新 Quiet", "Quiet needs to update"))
+        let body = crate::localized_format!("这个版本需要更新后才能继续使用。{} 已下载好，重启即可完成更新，打开的文档会先保存。", "This version must be updated before you continue. Version {} is downloaded; QingYu restarts to finish, and open documents are saved first.", m.version);
+        let dialog = Dialog::alert("forced-update-dialog").title(tr("需要更新轻羽", "QingYu needs to update"))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(div().flex().flex_col().gap(px(8.))
                 .children(f.message().map(|t| div().child(ui::ui_para(t.to_string()))))
@@ -535,6 +535,8 @@ pub(crate) fn newer(a: &str, b: &str) -> bool {
 fn supported() -> bool {
     if platform().is_none() || public_key().is_none() { return false }
     if override_url().is_some() { return true }
+    // The bundled key belongs to the upstream release. QingYu releases provide their own key.
+    if option_env!("QUIET_MD_UPDATE_PUBKEY").is_none() { return false }
     if crate::devtools::scripted() { return false }
     #[cfg(target_os = "macos")]
     { app_bundle().is_some_and(|app| team(&app).is_some()) }
@@ -755,7 +757,7 @@ fn curl_to(args: &[&str], stdout: &dyn Fn() -> Result<Stdio, String>) -> Result<
     let testing = override_url().is_some() || cfg!(test);
     let proxy = curl_proxy();
     let run = |p: Option<&CurlProxy>| -> Result<std::process::Output, String> {
-        curl_via(testing, p).args(args).stdin(Stdio::null()).stdout(stdout()?).stderr(Stdio::piped()).output().map_err(|e| format!("curl: {e}"))
+        curl_via(testing, p).args(["--max-redirs", "0"]).args(args).stdin(Stdio::null()).stdout(stdout()?).stderr(Stdio::piped()).output().map_err(|e| format!("curl: {e}"))
     };
     let mut out = run(proxy.as_ref())?;
     if matches!(out.status.code(), Some(5 | 7 | 97)) && proxy.as_ref().is_some_and(|p| p.direct) { out = run(None)? }
@@ -929,7 +931,7 @@ else dest=$app; fi
 /usr/bin/open -n "$@" "$dest""#;
 
 /// After the rename to Quiet.app (0.2.1), for a copy running as Quiet.app: links to
-/// the `quiet` tool in a quiet.md.app beside it (Settings › Agent's, Homebrew's,
+/// the CLI in a quiet.md.app beside it (Settings › Agent's, Homebrew's,
 /// one made by hand) point here again, and that old copy, left beside a new
 /// download, goes to the Trash unless it is running. Only a bundle of this app.
 #[cfg(target_os = "macos")]
@@ -939,9 +941,12 @@ fn tidy_renamed() {
     let Some(me) = app_bundle() else { return };
     if renamed(&me) != me || me.file_name().is_some_and(|n| n.eq_ignore_ascii_case("quiet.md.app")) { return }
     let old = me.with_file_name("quiet.md.app");
-    let (old_cli, cli) = (old.join("Contents/MacOS/quiet"), me.join("Contents/MacOS/quiet"));
-    let links = [dirs::home_dir().map(|h| h.join(".local/bin/quiet")), Some("/usr/local/bin/quiet".into()), Some("/opt/homebrew/bin/quiet".into())];
+    let links = [dirs::home_dir().map(|h| h.join(".local/bin/qingyu")), Some("/usr/local/bin/qingyu".into()),
+        dirs::home_dir().map(|h| h.join(".local/bin/quiet")), Some("/usr/local/bin/quiet".into()), Some("/opt/homebrew/bin/quiet".into())];
     for link in links.into_iter().flatten() {
+        let Some(name) = link.file_name() else { continue };
+        let cli_path = Path::new("Contents/MacOS").join(name);
+        let (old_cli, cli) = (old.join(&cli_path), me.join(&cli_path));
         if std::fs::read_link(&link).is_ok_and(|t| t == old_cli) && cli.exists() {
             let _ = std::fs::remove_file(&link).and_then(|_| std::os::unix::fs::symlink(&cli, &link));
         }
@@ -978,14 +983,14 @@ fn start_installer(new: &Path) -> Result<(), String> {
     let app = app_bundle().ok_or_else(|| crate::settings::tr("找不到正在运行的应用", "Could not find the running app").to_string())?;
     let parent = app.parent().ok_or("parent")?;
     if app.to_string_lossy().contains("/AppTranslocation/") {
-        return Err(crate::settings::tr("请先把 Quiet 移到「应用程序」文件夹，再更新", "Move Quiet to the Applications folder first, then update").into());
+        return Err(crate::settings::tr("请先把轻羽移到「应用程序」文件夹，再更新", "Move QingYu to the Applications folder first, then update").into());
     }
     // The folder must take the new bundle (a standard user cannot write to /Applications).
     let probe = parent.join(format!(".quiet.md-update-{}", fdl_core::vfs::process_id()));
     if let Err(e) = std::fs::create_dir(&probe) {
         // Opened straight from the mounted .dmg (/Volumes/…, a read-only volume).
         if e.kind() == std::io::ErrorKind::ReadOnlyFilesystem {
-            return Err(crate::settings::tr("Quiet 正在安装盘里运行。请先把它拖到「应用程序」文件夹，从那里打开后再更新", "Quiet is running from the installer disk image. Drag it to the Applications folder, open it from there, then update").into());
+            return Err(crate::settings::tr("轻羽正在安装盘里运行。请先把它拖到「应用程序」文件夹，从那里打开后再更新", "QingYu is running from the installer disk image. Drag it to the Applications folder, open it from there, then update").into());
         }
         return Err(crate::localized_format!("没有写入 {} 的权限，请从网站下载新版本", "No permission to write to {}. Download the new version from the website instead.", parent.display()));
     }
@@ -1215,7 +1220,7 @@ FuE4L1zQnqL1nA/5xffpEtZyK2ca882Q1joA5X11poZ1xezdAlEMfn/36MJc5C60clQFec4vQf66MoxP
     fn launches_keep_only_the_newest_staged_version() {
         let root = temp();
         let put = |path: &str, text: &str| { let p = root.join(path); std::fs::create_dir_all(p.parent().unwrap()).unwrap(); std::fs::write(p, text).unwrap(); };
-        let m = |v: &str| serde_json::to_string(&manifest(v, &format!("https://download.quiet.md/v{v}/quiet-md-{v}-macos-arm64.zip"), "x")).unwrap();
+        let m = |v: &str| serde_json::to_string(&manifest(v, &format!("https://download.qynotes.com/quiet-md/v{v}/quiet-md-{v}-macos-arm64.zip"), "x")).unwrap();
         put("0.2.0/manifest.json", &m("0.2.0"));
         put("0.2.0/quiet-md-0.2.0-macos-arm64.zip", "old");
         put("0.3.0/manifest.json", &m("0.3.0"));
@@ -1262,38 +1267,39 @@ FuE4L1zQnqL1nA/5xffpEtZyK2ca882Q1joA5X11poZ1xezdAlEMfn/36MJc5C60clQFec4vQf66MoxP
 
     #[test]
     fn no_cache_queries_join_what_is_there() {
-        assert!(uncached("https://download.quiet.md/v1/a.zip").starts_with("https://download.quiet.md/v1/a.zip?nocache="));
+        assert!(uncached("https://download.qynotes.com/quiet-md/v1/a.zip").starts_with("https://download.qynotes.com/quiet-md/v1/a.zip?nocache="));
         assert!(uncached("https://x.example/a.zip?sig=1").starts_with("https://x.example/a.zip?sig=1&nocache="));
         assert_ne!(uncached("u"), uncached("u"));
     }
 
     #[test]
     fn manifests_must_name_the_signed_package() {
-        let ok = manifest("0.2.0", "https://download.quiet.md/v0.2.0/quiet-md-0.2.0-macos-arm64.zip", "quiet-md-0.2.0-macos-arm64.zip");
+        let ok = manifest("0.2.0", "https://download.qynotes.com/quiet-md/v0.2.0/quiet-md-0.2.0-macos-arm64.zip", "quiet-md-0.2.0-macos-arm64.zip");
         assert_eq!(validate(&ok, "macos-arm64", false), Ok(()));
         assert!(validate(&ok, "macos-x86_64", false).is_err());
-        let intel = manifest("0.2.0", "https://download.quiet.md/v0.2.0/quiet-md-0.2.0-macos-x86_64.zip", "quiet-md-0.2.0-macos-x86_64.zip");
+        let intel = manifest("0.2.0", "https://download.qynotes.com/quiet-md/v0.2.0/quiet-md-0.2.0-macos-x86_64.zip", "quiet-md-0.2.0-macos-x86_64.zip");
         assert_eq!(validate(&intel, "macos-x86_64", false), Ok(()));
         assert!(validate(&intel, "macos-arm64", false).is_err());
         // An older package's signature under a newer version number.
-        let replay = manifest("0.9.0", "https://download.quiet.md/v0.2.0/quiet-md-0.2.0-macos-arm64.zip", "quiet-md-0.2.0-macos-arm64.zip");
+        let replay = manifest("0.9.0", "https://download.qynotes.com/quiet-md/v0.2.0/quiet-md-0.2.0-macos-arm64.zip", "quiet-md-0.2.0-macos-arm64.zip");
         assert!(validate(&replay, "macos-arm64", false).is_err());
-        let renamed = manifest("0.9.0", "https://download.quiet.md/v0.9.0/quiet-md-0.9.0-macos-arm64.zip", "quiet-md-0.2.0-macos-arm64.zip");
+        let renamed = manifest("0.9.0", "https://download.qynotes.com/quiet-md/v0.9.0/quiet-md-0.9.0-macos-arm64.zip", "quiet-md-0.2.0-macos-arm64.zip");
         assert!(validate(&renamed, "macos-arm64", false).is_err());
-        let http = manifest("0.2.0", "http://download.quiet.md/v0.2.0/quiet-md-0.2.0-macos-arm64.zip", "quiet-md-0.2.0-macos-arm64.zip");
+        let http = manifest("0.2.0", "http://download.qynotes.com/quiet-md/v0.2.0/quiet-md-0.2.0-macos-arm64.zip", "quiet-md-0.2.0-macos-arm64.zip");
         assert!(validate(&http, "macos-arm64", false).is_err());
         assert_eq!(validate(&http, "macos-arm64", true), Ok(()));
         // A genuine signature does not make another host acceptable.
-        for url in ["https://evil.example/v0.2.0/quiet-md-0.2.0-macos-arm64.zip", "https://download.quiet.md.evil.example/quiet-md-0.2.0-macos-arm64.zip", "https://evil.example/download.quiet.md/quiet-md-0.2.0-macos-arm64.zip"] {
+        for url in ["https://download.quiet.md/v0.2.0/quiet-md-0.2.0-macos-arm64.zip",
+            "https://download.qynotes.com.evil.example/quiet-md/quiet-md-0.2.0-macos-arm64.zip", "https://download.qynotes.com/not-quiet-md/quiet-md-0.2.0-macos-arm64.zip"] {
             assert!(validate(&manifest("0.2.0", url, "quiet-md-0.2.0-macos-arm64.zip"), "macos-arm64", false).is_err(), "{url}");
         }
-        let windows = manifest("0.2.0", "https://download.quiet.md/v0.2.0/quiet-md-0.2.0-windows-x64-setup.exe", "quiet-md-0.2.0-windows-x64-setup.exe");
+        let windows = manifest("0.2.0", "https://download.qynotes.com/quiet-md/v0.2.0/quiet-md-0.2.0-windows-x64-setup.exe", "quiet-md-0.2.0-windows-x64-setup.exe");
         assert_eq!(validate(&windows, "windows-x64", false), Ok(()));
         assert!(validate(&windows, "macos-arm64", false).is_err());
-        let linux = manifest("0.2.0", "https://download.quiet.md/v0.2.0/quiet-md-0.2.0-x86_64.AppImage", "quiet-md-0.2.0-x86_64.AppImage");
+        let linux = manifest("0.2.0", "https://download.qynotes.com/quiet-md/v0.2.0/quiet-md-0.2.0-x86_64.AppImage", "quiet-md-0.2.0-x86_64.AppImage");
         assert_eq!(validate(&linux, "linux-x86_64", false), Ok(()));
         assert!(validate(&linux, "windows-x64", false).is_err());
-        let wrong_linux = manifest("0.2.0", "https://download.quiet.md/v0.2.0/quiet-md-0.2.0-linux-x86_64.zip", "quiet-md-0.2.0-linux-x86_64.zip");
+        let wrong_linux = manifest("0.2.0", "https://download.qynotes.com/quiet-md/v0.2.0/quiet-md-0.2.0-linux-x86_64.zip", "quiet-md-0.2.0-linux-x86_64.zip");
         assert!(validate(&wrong_linux, "linux-x86_64", false).is_err());
     }
 
@@ -1327,7 +1333,7 @@ FuE4L1zQnqL1nA/5xffpEtZyK2ca882Q1joA5X11poZ1xezdAlEMfn/36MJc5C60clQFec4vQf66MoxP
         assert!(!signed(b"quiet.md", &sig, "quiet-md-0.2.0-macos-arm64.zip", &key));
         // Not JSON, or a manifest from before policies existed.
         assert!(verify_policy(b"<html>not found</html>", &key).is_none());
-        let manifest = serde_json::json!({ "version": "0.2.0", "url": "https://download.quiet.md/v0.2.0/quiet-md-0.2.0-macos-arm64.zip", "size": 8, "signature": TEST_SIG }).to_string();
+        let manifest = serde_json::json!({ "version": "0.2.0", "url": "https://download.qynotes.com/quiet-md/v0.2.0/quiet-md-0.2.0-macos-arm64.zip", "size": 8, "signature": TEST_SIG }).to_string();
         assert!(verify_policy(manifest.as_bytes(), &key).is_none());
     }
 
@@ -1352,7 +1358,7 @@ FuE4L1zQnqL1nA/5xffpEtZyK2ca882Q1joA5X11poZ1xezdAlEMfn/36MJc5C60clQFec4vQf66MoxP
 
     #[test]
     fn a_policy_ahead_of_the_packages_forces_nothing() {
-        let m = manifest("0.2.0", "https://download.quiet.md/v0.2.0/quiet-md-0.2.0-macos-arm64.zip", "quiet-md-0.2.0-macos-arm64.zip");
+        let m = manifest("0.2.0", "https://download.qynotes.com/quiet-md/v0.2.0/quiet-md-0.2.0-macos-arm64.zip", "quiet-md-0.2.0-macos-arm64.zip");
         assert!(offers(&m, "0.2.0"));
         assert!(offers(&m, "0.1.15"));
         assert!(!offers(&m, "0.2.1"));

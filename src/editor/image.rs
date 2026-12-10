@@ -15,6 +15,7 @@ use crate::editor_theme::{self as theme, Theme, craft};
 use crate::editor_ui::{ROW_RADIUS, TipExt, ToastKind, icon};
 use crate::design::toolbar::{TOOLBAR_GAP, TOOLBAR_H, toolbar_layout, w as tw};
 use crate::design::{Button, ButtonGroupSeparator, ButtonSize, Toggle, Toolbar};
+use futures::{FutureExt, channel::oneshot, future::Shared};
 use gpui::{prelude::FluentBuilder, *};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -32,6 +33,11 @@ pub(super) const MIN: f32 = 32.;
 /// Size of an image whose pixels can't be measured.
 const FALLBACK: (f32, f32) = (480., 270.);
 const FORMATS: [&str; 6] = ["jpeg", "jpg", "png", "gif", "webp", "bmp"];
+
+/// A file a picture block can be made of, by its extension.
+fn is_image_name(p: &Path) -> bool {
+    p.extension().and_then(|s| s.to_str()).is_some_and(|e| FORMATS.contains(&e.to_ascii_lowercase().as_str()))
+}
 const MAX_BYTES: u64 = 20 * 1024 * 1024;
 pub(super) const BAD_FORMAT: &str = "图片格式仅支持 jpeg、jpg、png、gif、webp、bmp";
 const BAD_DIMS: &str = "识别图片宽高失败";
@@ -78,6 +84,26 @@ enum Remote {
     Queued,
     Pending,
     Failed,
+}
+
+thread_local! {
+    static REMOTE_DOWNLOADS: RefCell<HashMap<PathBuf, Shared<Task<bool>>>> = RefCell::default();
+}
+
+fn download_once(url: String, path: PathBuf, cx: &App) -> Shared<Task<bool>> {
+    REMOTE_DOWNLOADS.with_borrow_mut(|downloads| {
+        downloads.entry(path.clone()).or_insert_with(|| {
+            let dest = path.clone();
+            let refs = referers(&url);
+            let task = cx.background_executor().spawn(async move { refs.iter().any(|r| download(&url, &dest, r.as_deref())) }).shared();
+            let completion = task.clone();
+            cx.spawn(async move |_| {
+                completion.await;
+                REMOTE_DOWNLOADS.with_borrow_mut(|downloads| { downloads.remove(&path); });
+            }).detach();
+            task
+        }).clone()
+    })
 }
 
 /// Where an image's pixels come from this frame.
@@ -156,6 +182,9 @@ struct Lightbox {
     pull_side: bool,
     /// The note had the keyboard's focus when the viewer opened, and takes it back.
     refocus: bool,
+    /// A Mermaid block's diagram shown instead of the images (`ids` is that block
+    /// alone): no turning, no other pictures, 下载 saves the SVG.
+    diagram: Option<crate::mermaid::Diagram>,
 }
 
 pub struct ImageUi {
@@ -170,17 +199,21 @@ pub struct ImageUi {
     resize: Option<Resize>,
     crop: Option<CropEdit>,
     lightbox: Option<Lightbox>,
+    /// The selected picture pressed: its viewer opens on release unless the press drags it.
+    press_open: Option<BlockId>,
     lb_focus: FocusHandle,
     chrome_task: Option<Task<()>>,
     /// The window its toasts go to (`design::toast`).
     window: AnyWindowHandle,
     remote: RefCell<HashMap<String, Remote>>,
+    remote_waiters: HashMap<String, Vec<oneshot::Sender<()>>>,
     remote_dir: PathBuf,
     /// Bumped when remote images arrive or are retried (every row re-measures).
     pub(super) generation: u64,
     retried: HashMap<String, Instant>,
     /// Where dragged-in files would land, and the drop line.
-    pub(super) file_drop: Option<(BlockId, DropPlace, Bounds<Pixels>)>,
+    /// Where dragged files would land, its line, and the side of a picture they'd go beside.
+    pub(super) file_drop: Option<(BlockId, DropPlace, Bounds<Pixels>, Option<bool>)>,
 }
 
 type Decoded = Result<Arc<RenderImage>, ImageCacheError>;
@@ -188,7 +221,11 @@ type Decoded = Result<Arc<RenderImage>, ImageCacheError>;
 /// One decode of `path` (a file may be decoded at several sizes). `ready`:
 /// when the pixels arrived; `whole`: shown in a window that doesn't report
 /// its frames, so its pixels are kept.
-struct Slot { path: Option<Arc<Path>>, image: Option<Decoded>, used: Instant, windows: HashMap<WindowId, Instant>, generation: Arc<()>, waiters: Vec<EntityId>, ready: Option<Instant>, whole: bool, wanted: Arc<AtomicU64> }
+struct Slot {
+    path: Option<Arc<Path>>, image: Option<Decoded>, used: Instant, windows: HashMap<WindowId, Instant>,
+    generation: Arc<()>, waiters: Vec<EntityId>, ready: Option<Instant>, whole: bool, wanted: Arc<AtomicU64>,
+    export_waiters: Vec<futures::channel::oneshot::Sender<()>>,
+}
 
 /// Decoded document pictures (editor and folder page cards). gpui's global asset
 /// cache keeps every image it has decoded until the app quits; this one lets go
@@ -346,6 +383,14 @@ pub fn picture(path: &Path, long: f32) -> Img {
     KEYS.with(|k| { k.borrow_mut().entry(uri.clone()).or_insert_with(|| (Arc::from(path), cap)); });
     let im = img(uri);
     match PICTURES.with(|p| p.get().cloned()) { Some(e) => im.image_cache(&e).load_visible_only(), None => im }
+}
+
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+pub(crate) fn with_picture_scale<R>(scale: f32, f: impl FnOnce() -> R) -> R {
+    struct Reset(f32);
+    impl Drop for Reset { fn drop(&mut self) { SCALE.with(|s| s.set(self.0)); } }
+    let _reset = Reset(SCALE.with(|s| s.replace(scale)));
+    f()
 }
 
 /// `picture`, loaded whenever it is laid out, on screen or not: a 瀑布流's cards just past the
@@ -513,7 +558,11 @@ fn shrunk(path: &Path, cap: u32) -> Result<(image::DynamicImage, u32, u32), Imag
 /// With the file's own size; None for what is left to `image` (interlaced,
 /// or not larger than `cap`).
 fn decode_png(path: &Path, cap: u32) -> Option<(image::DynamicImage, u32, u32)> {
-    let mut d = png::Decoder::new(std::io::BufReader::new(fdl_core::vfs::File::open(path).ok()?));
+    decode_png_from(std::io::BufReader::new(fdl_core::vfs::File::open(path).ok()?), cap)
+}
+
+pub(crate) fn decode_png_from(input: impl std::io::BufRead + std::io::Seek, cap: u32) -> Option<(image::DynamicImage, u32, u32)> {
+    let mut d = png::Decoder::new(input);
     d.set_transformations(png::Transformations::normalize_to_color8());
     let mut r = d.read_info().ok()?;
     let info = r.info();
@@ -701,13 +750,17 @@ impl ImageCache for DocImages {
             s.whole |= untracked;
             s.wanted.store(ms(), Ordering::Relaxed);
             if s.image.is_some() { return s.image.clone() }
+            if let Some(waiter) = window.watch_offscreen_resource() {
+                s.export_waiters.retain(|waiter| !waiter.is_canceled());
+                s.export_waiters.push(waiter);
+            }
             if !s.waiters.contains(&window.current_view()) { s.waiters.push(window.current_view()); }
         } else {
             let key = key_of(r);
             let generation = Arc::new(());
             let wanted = Arc::new(AtomicU64::new(if untracked { u64::MAX } else { ms() }));
             self.keep_sweeping(cx);
-            self.0.borrow_mut().insert(r.clone(), Slot { path: key.as_ref().map(|k| k.0.clone()), image: None, used: now, windows: HashMap::from([(id, now)]), generation: generation.clone(), waiters: vec![window.current_view()], ready: None, whole: untracked, wanted: wanted.clone() });
+            self.0.borrow_mut().insert(r.clone(), Slot { path: key.as_ref().map(|k| k.0.clone()), image: None, used: now, windows: HashMap::from([(id, now)]), generation: generation.clone(), waiters: vec![window.current_view()], ready: None, whole: untracked, wanted: wanted.clone(), export_waiters: window.watch_offscreen_resource().into_iter().collect() });
             let generation = Arc::downgrade(&generation);
             // Animated GIFs keep all their frames at full size (gpui's loader).
             let gif = key.as_ref().is_some_and(|(p, _)| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("gif")));
@@ -729,6 +782,7 @@ impl ImageCache for DocImages {
                         Some(d) => {
                             s.image = Some(d);
                             s.ready = Some(Instant::now());
+                            s.export_waiters.clear();
                             cx.update(|cx| { for view in s.waiters.drain(..) { cx.notify(view); } });
                         }
                         // Skipped as off screen: asked for again when drawn. A view
@@ -763,10 +817,12 @@ impl ImageUi {
             resize: None,
             crop: None,
             lightbox: None,
+            press_open: None,
             lb_focus: cx.focus_handle(),
             chrome_task: None,
             window,
             remote: RefCell::default(),
+            remote_waiters: HashMap::new(),
             remote_dir: Store::assets_dir().join("remote"),
             generation: 0,
             retried: HashMap::new(),
@@ -778,21 +834,21 @@ impl ImageUi {
         self.remote_dir.join(remote_name(url))
     }
 
-    fn resolve(&self, src: &str) -> Src {
+    fn resolve(&self, src: &str, queue_download: bool) -> Src {
         if src.starts_with("http://") || src.starts_with("https://") {
-            if self.remote.borrow().get(src) == Some(&Remote::Failed) {
-                return Src::Failed;
-            }
             let p = self.remote_path(src);
             if self.dims.borrow().contains_key(&p) || p.fs_exists() {
                 return Src::Local(p);
+            }
+            if self.remote.borrow().get(src) == Some(&Remote::Failed) {
+                return Src::Failed;
             }
             // 设置 › 网络与隐私: with downloads off, only an image the user
             // retried is fetched.
             if !crate::settings::prefs().remote_images && !self.retried.contains_key(src) {
                 return Src::Blocked;
             }
-            self.remote.borrow_mut().entry(src.to_string()).or_insert(Remote::Queued);
+            if queue_download { self.remote.borrow_mut().entry(src.to_string()).or_insert(Remote::Queued); }
             return Src::Pending;
         }
         match image_path(src) {
@@ -818,7 +874,7 @@ impl ImageUi {
     }
 
     fn local(&self, src: &str) -> Option<PathBuf> {
-        match self.resolve(src) {
+        match self.resolve(src, true) {
             Src::Local(p) => Some(p),
             _ => None,
         }
@@ -829,7 +885,7 @@ impl ImageUi {
     /// web image, whose copy in the cache isn't the user's file.
     fn on_disk(&self, src: &str) -> Option<(PathBuf, bool)> {
         if src.starts_with("http://") || src.starts_with("https://") { return None }
-        match self.resolve(src) {
+        match self.resolve(src, true) {
             Src::Local(p) => Some((p, true)),
             Src::Missing => image_path(src).map(|p| (p, false)),
             _ => None,
@@ -990,7 +1046,7 @@ impl R<'_> {
         if !self.ghost {
             ui.containers.borrow_mut().insert(id, container);
         }
-        let source = ui.resolve(src);
+        let source = ui.resolve(src, !self.picture_export);
         let natural = match &source {
             Src::Local(p) => ui.dims(p),
             _ => None,
@@ -1045,6 +1101,15 @@ impl R<'_> {
                             .id(("img", id.0)),
                     )
                     .into_any_element()
+            }
+            #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+            Src::Pending if self.picture_export => {
+                let url = src.clone();
+                let weak = cx.weak_entity();
+                div().absolute().inset_0().child(loading_el())
+                    .child(super::render::visible_picture_resource(move |window, cx| {
+                        let _ = weak.update(cx, |e, cx| e.wait_for_picture_download(&url, window, cx));
+                    })).into_any_element()
             }
             Src::Pending => loading_el(),
             Src::Missing => error_el(bw, bh, image_path(src).as_deref(), false, ring, None),
@@ -1112,12 +1177,38 @@ impl R<'_> {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |e, ev: &MouseDownEvent, window, cx| {
-                    // A click on the selected image opens the viewer, and so does the second click of
-                    // a double click (the first selected it; as in Feishu). Touch: the first tap does,
-                    // as in Photos (a long press selects the image, for its toolbar).
-                    if matches!(ev.click_count, 1 | 2) && e.img.lightbox.is_none() && !ev.modifiers.shift && e.img.crop.is_none() && (crate::design::touch() || e.image_active(id, e.focus.is_focused(window))) {
+                    // A click on the selected image opens the viewer (on release, so that a press can
+                    // drag it), and so does the second click of a double click (the first selected it;
+                    // as in Feishu). Touch: the first tap does, as in Photos (a long press selects the
+                    // image, for its toolbar).
+                    e.img.press_open = None;
+                    let can_open = e.img.lightbox.is_none() && !ev.modifiers.shift && e.img.crop.is_none();
+                    let touch = crate::design::touch();
+                    let active = e.image_active(id, e.focus.is_focused(window));
+                    let draggable = !ev.modifiers.platform && !e.read_only && !touch;
+                    if can_open && (touch && ev.click_count == 1 || ev.click_count == 2 && (active || touch)) {
                         cx.stop_propagation();
                         window.prevent_default();
+                        e.open_lightbox(id, window, cx);
+                    } else if can_open && ev.click_count == 1 && active {
+                        cx.stop_propagation();
+                        window.prevent_default();
+                        e.img.press_open = Some(id);
+                        if draggable { e.press_handle(id, ev.position); }
+                        cx.notify();
+                    } else if ev.click_count == 1 && !ev.modifiers.shift && e.img.crop.is_none() && draggable {
+                        // Pressed on the picture itself, it can be dragged as its handle is: beside
+                        // another picture for a row, or anywhere in the page. The click still selects it.
+                        e.press_handle(id, ev.position);
+                    }
+                }),
+            )
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(move |e, _: &MouseUpEvent, window, cx| {
+                    // Released without dragging it: the viewer.
+                    let dragged = e.block_drag.as_ref().is_some_and(|d| d.started);
+                    if e.img.press_open.take() == Some(id) && !dragged && e.img.lightbox.is_none() {
                         e.open_lightbox(id, window, cx);
                     }
                 }),
@@ -1810,7 +1901,6 @@ impl Editor {
     // ---- lightbox
 
     /// The viewer is up (iOS: its black room wants the status bar's light text).
-    #[cfg(mobile)]
     pub fn viewer_open(&self) -> bool { self.img.lightbox.as_ref().is_some_and(|l| l.closing.is_none()) }
 
     fn open_lightbox(&mut self, id: BlockId, window: &mut Window, cx: &mut Context<Self>) {
@@ -1821,6 +1911,15 @@ impl Editor {
             }
         });
         let ix = ids.iter().position(|i| *i == id).unwrap_or(0);
+        self.open_viewer(ids, ix, None, window, cx);
+    }
+
+    /// A Mermaid block's diagram in the viewer, to zoom and pan (#614).
+    pub(super) fn open_diagram(&mut self, id: BlockId, d: crate::mermaid::Diagram, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_viewer(vec![id], 0, Some(d), window, cx);
+    }
+
+    fn open_viewer(&mut self, ids: Vec<BlockId>, ix: usize, diagram: Option<crate::mermaid::Diagram>, window: &mut Window, cx: &mut Context<Self>) {
         let now = Instant::now();
         let vp = window.viewport_size();
         self.img.lightbox = Some(Lightbox {
@@ -1847,6 +1946,7 @@ impl Editor {
             pull_side: false,
             // Touch: a picture tapped while reading leaves the keyboard down afterwards.
             refocus: !crate::design::touch() || self.focus.is_focused(window),
+            diagram,
         });
         window.focus(&self.img.lb_focus, cx);
         cx.notify();
@@ -1876,6 +1976,7 @@ impl Editor {
     /// Rotated pixel size of the current image.
     fn lb_size(&self) -> Option<(f32, f32)> {
         let lb = self.img.lightbox.as_ref()?;
+        if let Some(d) = &lb.diagram { return Some(d.size) }
         let (_, _, w, h) = self.lb_source(*lb.ids.get(lb.ix)?)?;
         Some(if lb.rot % 2 == 1 { (h, w) } else { (w, h) })
     }
@@ -1885,7 +1986,11 @@ impl Editor {
         let Some((w, h)) = self.lb_size() else { return };
         let Some(lb) = &mut self.img.lightbox else { return };
         let (vw, vh) = lb.vp;
-        if h / w > 2.4 && h >= vh && w > 400. {
+        if lb.diagram.is_some() {
+            // Drawn at twice its size: sharp up to 200%.
+            lb.scale = 2f32.min(0.95 * vw / w).min(0.9 * vh / h);
+            (lb.tx, lb.ty) = (0., 0.);
+        } else if h / w > 2.4 && h >= vh && w > 400. {
             lb.scale = (520f32).min(0.95 * vw) / w;
             lb.tx = 0.;
             lb.ty = (h * lb.scale - vh) / 2.;
@@ -1995,6 +2100,7 @@ impl Editor {
 
     fn lb_rotate(&mut self, cx: &mut Context<Self>) {
         let Some(lb) = &mut self.img.lightbox else { return };
+        if lb.diagram.is_some() { return }
         lb.rot = (lb.rot + 1) % 4;
         lb.tx = 0.;
         lb.ty = 0.;
@@ -2028,6 +2134,16 @@ impl Editor {
     /// 下载: saves the shown (cropped) image.
     fn lb_download(&mut self, cx: &mut Context<Self>) {
         let Some(lb) = &self.img.lightbox else { return };
+        if let Some(d) = &lb.diagram {
+            let bytes = d.image.bytes.clone();
+            let dir = dirs::download_dir().or_else(dirs::home_dir).unwrap_or_default();
+            let rx = cx.prompt_for_new_path(&dir, Some("diagram.svg"));
+            cx.spawn(async move |_, _| {
+                if let Ok(Ok(Some(dest))) = rx.await { let _ = fdl_core::vfs::write(&dest, &bytes); }
+            })
+            .detach();
+            return;
+        }
         let Some((path, crop, _, _)) = lb.ids.get(lb.ix).and_then(|id| self.lb_source(*id)) else { return };
         let fmt = image::ImageReader::open(&path).ok().and_then(|r| r.with_guessed_format().ok()).and_then(|r| r.format());
         let ext = fmt.and_then(|f| f.extensions_str().first().copied()).unwrap_or("png");
@@ -2116,7 +2232,9 @@ impl Editor {
         }
         let animating = lb.opened.elapsed().as_secs_f32() < FADE || lb.closing.is_some() || lb.chrome_t.elapsed().as_secs_f32() < FADE;
         let cur = lb.ids.get(lb.ix).copied();
-        if cur.is_none_or(|id| self.lb_source(id).is_none()) {
+        let diagram = lb.diagram.is_some();
+        let gone = |id: BlockId| if diagram { !matches!(self.core.kind_of(id), Some(BlockKind::Code { lang, .. }) if lang == crate::mermaid::LANG) } else { self.lb_source(id).is_none() };
+        if cur.is_none_or(gone) {
             // The image went away (undo, another edit).
             if let Some(lb) = &mut self.img.lightbox
                 && lb.closing.is_none()
@@ -2140,7 +2258,7 @@ impl Editor {
     pub(super) fn lightbox_el(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let lb = self.img.lightbox.as_ref()?;
         let id = *lb.ids.get(lb.ix)?;
-        let (path, crop, _, _) = self.lb_source(id)?;
+        let source = if lb.diagram.is_some() { None } else { Some(self.lb_source(id)?) };
         let (w, h) = self.lb_size()?;
         let (vw, vh) = lb.vp;
         let fade = match lb.closing {
@@ -2158,7 +2276,11 @@ impl Editor {
         let backdrop = if touch { 1. - (lb.pull.1.abs() / 300.).min(0.7) } else { 0.8 };
         let chrome = if touch { 1. } else { chrome };
         let can_drag = sw > vw + 0.5 || sh > vh + 0.5;
-        let pic = if lb.rot == 0 {
+        let pic = if let Some(d) = &lb.diagram {
+            // On the page it was coloured for.
+            div().absolute().left(px(left)).top(px(top)).w(px(sw)).h(px(sh)).rounded(px(8.)).bg(crate::theme::Theme::code_bg()).child(img(d.source()).size_full().object_fit(ObjectFit::Fill))
+        } else if let Some((path, crop, _, _)) = source.as_ref().filter(|_| lb.rot == 0) {
+            let (path, crop) = (path, *crop);
             let (frw, frh) = (crop[2] - crop[0], crop[3] - crop[1]);
             let (fw, fh) = (sw / frw, sh / frh);
             div()
@@ -2170,7 +2292,7 @@ impl Editor {
                 .overflow_hidden()
                 .bg(gpui::white())
                 .child(
-                    picture(&path, fw.max(fh))
+                    picture(path, fw.max(fh))
                         .absolute()
                         .left(px(-crop[0] * fw))
                         .top(px(-crop[1] * fh))
@@ -2268,10 +2390,13 @@ impl Editor {
             .font_family(theme::ui_family())
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .child(tool("lb-prev", "chevron-left", crate::settings::text("上一张"), lb.ix > 0, |e, _, cx| e.lb_go(-1, cx)))
-            .child(label(format!("{}/{}", lb.ix + 1, n), 0.))
-            .child(tool("lb-next", "chevron-right", crate::settings::text("下一张"), lb.ix + 1 < n, |e, _, cx| e.lb_go(1, cx)))
-            .child(sep())
+            // A diagram is one picture, not turned.
+            .when(lb.diagram.is_none(), |d| {
+                d.child(tool("lb-prev", "chevron-left", crate::settings::text("上一张"), lb.ix > 0, |e, _, cx| e.lb_go(-1, cx)))
+                    .child(label(format!("{}/{}", lb.ix + 1, n), 0.))
+                    .child(tool("lb-next", "chevron-right", crate::settings::text("下一张"), lb.ix + 1 < n, |e, _, cx| e.lb_go(1, cx)))
+                    .child(sep())
+            })
             .child(tool("lb-out", "zoom-out", crate::settings::text("缩小"), lb.scale > 0.1 + 1e-4, |e, _, cx| e.lb_zoom(1. / 1.15, cx)))
             .child(label(format!("{}%", (lb.scale * 100.).round() as i32), 40.))
             .child(tool("lb-in", "zoom-in", crate::settings::text("放大"), lb.scale < 5. - 1e-4, |e, _, cx| e.lb_zoom(1.15, cx)))
@@ -2281,7 +2406,7 @@ impl Editor {
                 tool("lb-size", "one-to-one", crate::settings::text("原始尺寸"), true, |e, _, cx| e.lb_toggle(cx))
             })
             .child(sep())
-            .child(tool("lb-rotate", "rotate-ccw-square", crate::settings::text("旋转"), true, |e, _, cx| e.lb_rotate(cx)))
+            .when(lb.diagram.is_none(), |d| d.child(tool("lb-rotate", "rotate-ccw-square", crate::settings::text("旋转"), true, |e, _, cx| e.lb_rotate(cx))))
             .child(tool("lb-download", "download", crate::settings::text("下载"), true, |e, _, cx| e.lb_download(cx)));
         // Touch: fingers zoom; the pill keeps to pointers.
         let pill = div().absolute().bottom(px(20.)).left_0().w(px(vw)).flex().justify_center().opacity(if touch { 0. } else { chrome }).when(!touch, |d| d.child(pill));
@@ -2402,7 +2527,20 @@ impl Editor {
     /// Dragged files over the page: the drop line follows the pointer.
     pub(super) fn file_drag_move(&mut self, ev: &DragMoveEvent<ExternalPaths>, _: &mut Window, cx: &mut Context<Self>) {
         let p = ev.event.position;
-        let d = if ev.bounds.contains(&p) { self.file_drop_at(p) } else { None };
+        let paths = ev.drag(cx).paths().to_vec();
+        self.file_drag_over(p, &paths, ev.bounds.contains(&p), cx);
+    }
+
+    /// `file_drag_move` at `p`, `inside` the page.
+    pub fn file_drag_over(&mut self, p: Point<Pixels>, paths: &[PathBuf], inside: bool, cx: &mut Context<Self>) {
+        // Pictures only: beside a picture, to make a row with it.
+        let pics = !paths.is_empty() && paths.iter().all(|f| is_image_name(f));
+        let side = (pics && inside).then(|| self.picture_side_at(p)).flatten();
+        let d = match side {
+            Some((t, before, line)) => Some((t, DropPlace::After, line, Some(before))),
+            None if inside => self.file_drop_at(p).map(|(t, pl, l)| (t, pl, l, None)),
+            None => None,
+        };
         if d != self.img.file_drop {
             self.img.file_drop = d;
             cx.notify();
@@ -2410,15 +2548,52 @@ impl Editor {
     }
 
     pub(super) fn file_drop_line(&self) -> Option<AnyElement> {
-        let (_, _, l) = self.img.file_drop?;
+        let (_, _, l, side) = self.img.file_drop?;
         let o = self.content_origin.get();
-        // The drop indicator: a 2pt accent line, its ends rounded.
-        Some(div().absolute().left(l.left() - o.x).top(l.top() - o.y).w(l.size.width).h(px(2.)).rounded(px(1.)).bg(Theme::primary()).into_any_element())
+        // The drop indicator: a 2pt accent line, its ends rounded; upright beside a picture.
+        let h = if side.is_some() { l.size.height } else { px(2.) };
+        Some(div().absolute().left(l.left() - o.x).top(l.top() - o.y).w(l.size.width).h(h).rounded(px(1.)).bg(Theme::primary()).into_any_element())
     }
 
     pub(super) fn drop_files(&mut self, paths: &ExternalPaths, window: &mut Window, cx: &mut Context<Self>) {
-        let target = self.img.file_drop.take().map(|(t, p, _)| (t, p)).or_else(|| self.caret_drop());
-        self.insert_files(paths.paths(), target, window, cx);
+        self.drop_file_paths(paths.paths(), window, cx)
+    }
+
+    /// `drop_files` of these paths, where the last `file_drag_over` put the drop.
+    pub fn drop_file_paths(&mut self, paths: &[PathBuf], window: &mut Window, cx: &mut Context<Self>) {
+        let drop = self.img.file_drop.take();
+        let side = drop.and_then(|d| d.3);
+        let target = drop.map(|(t, p, _, _)| (t, p)).or_else(|| self.caret_drop());
+        self.insert_files(paths, target, side, window, cx);
+    }
+
+    /// A new picture (dropped, pasted or picked) takes 设置 › 编辑 › 插入图片的默认宽度: its own
+    /// size (no wider than the page), the page's width, or half of it.
+    pub(super) fn size_new_image(&self, b: &mut Block) {
+        let BlockKind::Image { width, .. } = &mut b.kind else { return };
+        let page = self.content_width();
+        match crate::settings::prefs().image_width.as_str() {
+            "fit" => *width = Some(page.round()),
+            "half" => *width = Some((page / 2.).round()),
+            _ => {}
+        }
+    }
+
+    /// The picture whose left or right edge `p` is at, the side (true: left) and the upright line:
+    /// pictures dropped there make a row with it.
+    fn picture_side_at(&self, p: Point<Pixels>) -> Option<(BlockId, bool, Bounds<Pixels>)> {
+        if !self.list.viewport_bounds().contains(&p) { return None }
+        self.img.boxes.borrow().iter().find_map(|(&target, b)| {
+            if !self.core.takes_images_beside(target) { return None }
+            let edge = b.size.width * 0.25;
+            let mid = p.y > b.top() + b.size.height * 0.2 && p.y < b.bottom() - b.size.height * 0.2;
+            let left = p.x >= b.left() - px(24.) && p.x <= b.left() + edge;
+            let right = p.x >= b.right() - edge && p.x <= b.right() + px(24.);
+            (mid && (left || right)).then(|| {
+                let x = if left { b.left() - px(4.) } else { b.right() + px(2.) };
+                (target, left, Bounds::from_corners(point(x, b.top()), point(x + px(2.), b.bottom())))
+            })
+        })
     }
 
     /// Where files go without a drop line: after the caret's block (before the first, from the title).
@@ -2432,7 +2607,8 @@ impl Editor {
     }
 
     /// Files dropped or pasted, at `target`: pictures become image blocks, anything else an attachment after them.
-    pub(super) fn insert_files(&mut self, paths: &[PathBuf], target: Option<(BlockId, DropPlace)>, window: &mut Window, cx: &mut Context<Self>) {
+    /// `side`: beside the target picture (true: on its left), the pictures in a row with it.
+    pub(super) fn insert_files(&mut self, paths: &[PathBuf], target: Option<(BlockId, DropPlace)>, side: Option<bool>, window: &mut Window, cx: &mut Context<Self>) {
         let (pics, others): (Vec<&PathBuf>, Vec<&PathBuf>) = paths.iter().partition(|p| {
             let ext = p.extension().and_then(|s| s.to_str()).unwrap_or_default().to_ascii_lowercase();
             FORMATS.contains(&ext.as_str())
@@ -2452,8 +2628,14 @@ impl Editor {
             let after = blocks.last().map(|b| (b.id, DropPlace::After)).or(target);
             self.import_files(others.into_iter().cloned().collect(), after, window, cx);
         }
+        for b in &mut blocks { self.size_new_image(b) }
         let Some(last) = blocks.last().map(|b| b.id) else { return cx.notify() };
+        let beside = match (target, side) {
+            (Some((t, _)), Some(before)) if self.core.takes_images_beside(t) => Some((t, before)),
+            _ => None,
+        };
         match target {
+            _ if let Some((t, before)) = beside && self.core.insert_images_beside(blocks.clone(), t, before) => {}
             Some((t, place)) => self.core.insert_blocks_at(blocks, t, place),
             None => {
                 self.core.checkpoint(EditKind::Other);
@@ -2469,14 +2651,28 @@ impl Editor {
 
     // ---- remote images
 
+    /// Await a visible download requested by this offscreen pass, including one
+    /// already running in the live editor for the same cache path.
+    #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+    fn wait_for_picture_download(&mut self, url: &str, window: &Window, cx: &mut Context<Self>) {
+        let Some(waiter) = window.watch_offscreen_resource() else { return };
+        if !matches!(self.img.resolve(url, true), Src::Pending) { return; }
+        let waiters = self.img.remote_waiters.entry(url.to_owned()).or_default();
+        waiters.retain(|waiter| !waiter.is_canceled());
+        waiters.push(waiter);
+        self.start_downloads(cx);
+    }
+
     /// Fetches queued remote images into the cache (`curl`, off the main thread).
     pub(super) fn start_downloads(&mut self, cx: &mut Context<Self>) {
-        let queued: Vec<String> = self.img.remote.borrow().iter().filter(|(_, s)| **s == Remote::Queued).map(|(u, _)| u.clone()).collect();
+        // A few at a time (#607): a long article pasted at once asked one image host for dozens of
+        // pictures together, and those past what it allows failed. The rest start as these land.
+        let busy = self.img.remote.borrow().values().filter(|s| **s == Remote::Pending).count();
+        let queued: Vec<String> = self.img.remote.borrow().iter().filter(|(_, s)| **s == Remote::Queued).map(|(u, _)| u.clone()).take(MAX_DOWNLOADS.saturating_sub(busy)).collect();
         for url in queued {
             self.img.remote.borrow_mut().insert(url.clone(), Remote::Pending);
             let dest = self.img.remote_path(&url);
-            let u = url.clone();
-            let task = cx.background_executor().spawn(async move { download(&u, &dest) });
+            let task = download_once(url.clone(), dest, cx);
             cx.spawn(async move |this, cx| {
                 let ok = task.await;
                 let _ = this.update(cx, |e, cx| {
@@ -2484,8 +2680,9 @@ impl Editor {
                         e.img.remote.borrow_mut().remove(&url);
                         e.adopt_remote(cx);
                     } else {
-                        e.img.remote.borrow_mut().insert(url, Remote::Failed);
+                        e.img.remote.borrow_mut().insert(url.clone(), Remote::Failed);
                     }
+                    drop(e.img.remote_waiters.remove(&url));
                     e.img.generation += 1;
                     cx.notify();
                 });
@@ -2501,6 +2698,36 @@ impl Editor {
 /// document may be closed before the download lands, and is relinked the
 /// next time an editor opens it.
 static PASTED: std::sync::Mutex<Vec<(String, Option<PathBuf>)>> = std::sync::Mutex::new(Vec::new());
+
+/// The page each pasted web picture was copied from (`clipboard::clipboard_source_url`), for its Referer.
+static PAGES: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
+
+/// Remembers `page` as where these pasted pictures came from.
+pub(super) fn note_pasted_page(urls: &[String], page: Option<String>) {
+    let Some(page) = page else { return };
+    let mut pages = PAGES.lock().unwrap_or_else(|e| e.into_inner());
+    for u in urls {
+        pages.retain(|(x, _)| x != u);
+        pages.push((u.clone(), page.clone()));
+    }
+}
+
+/// The Referers a picture is fetched with, in turn (#626): the page it was copied from, else its own
+/// site (`https://host/`: WordPress and 公众号-style hotlink guards take their own site), then none
+/// (hosts that take only an empty one).
+fn referers(url: &str) -> Vec<Option<String>> {
+    let page = PAGES.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|(u, _)| u == url).map(|(_, p)| p.clone());
+    let site = url.split_once("://").and_then(|(scheme, rest)| {
+        let host = rest.split(['/', '?', '#']).next().filter(|h| !h.is_empty())?;
+        Some(format!("{scheme}://{host}/"))
+    });
+    let mut out: Vec<Option<String>> = vec![];
+    for r in [page, site].into_iter().flatten() {
+        if !out.contains(&Some(r.clone())) { out.push(Some(r)) }
+    }
+    out.push(None);
+    out
+}
 
 impl Editor {
     /// Queues pasted web images for download now (not only once scrolled
@@ -2588,9 +2815,12 @@ fn adopt_file(cached: &Path) -> Option<PathBuf> {
 /// Some image hosts refuse requests that don't look like a browser — 知乎's
 /// zhimg.com answers `curl/8.x` with 403 before it even looks at the path — so
 /// the fetch goes out with a browser's User-Agent.
+/// Remote pictures fetched at once; the others wait their turn.
+const MAX_DOWNLOADS: usize = 4;
+
 const BROWSER_UA: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
 
-fn download(url: &str, dest: &Path) -> bool {
+fn download(url: &str, dest: &Path, referer: Option<&str>) -> bool {
     let Some(dir) = dest.parent() else { return false };
     let Some(assets) = dir.parent() else { return false };
     if !assets.fs_symlink_metadata().is_ok_and(|m| m.is_dir())
@@ -2598,7 +2828,9 @@ fn download(url: &str, dest: &Path) -> bool {
     let tmp = dest.with_extension(format!("{}.part", uuid::Uuid::new_v4()));
     let Ok(file) = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp) else { return false };
     let mut curl = std::process::Command::new("curl");
-    curl.args(["-q", "-gfsSL", "--proto", "=http,https", "--proto-redir", "=http,https", "--max-time", "60", "-A", BROWSER_UA, "--"])
+    curl.args(["-q", "-gfsSL", "--proto", "=http,https", "--proto-redir", "=http,https", "--connect-timeout", "15", "--max-time", "60", "--retry", "2", "--retry-delay", "1", "-A", BROWSER_UA])
+        .args(referer.map(|r| ["-e", r]).into_iter().flatten())
+        .arg("--")
         .arg(url)
         .stdin(std::process::Stdio::null())
         .stdout(file)
@@ -2815,6 +3047,17 @@ mod tests {
     use crate::model::{Block, BlockKind, RichText};
     use gpui::ImageFormat;
 
+    /// #626: a pasted picture is fetched with the page it came from as the Referer, then its own site,
+    /// then none; one the browser named no page for, its site then none.
+    #[test]
+    fn pasted_pictures_fetch_with_their_page_then_their_site() {
+        let u = "https://www.gndown.com/wp-content/uploads/2025/06/df12507bdd3bb35.png".to_string();
+        assert_eq!(super::referers(&u), [Some("https://www.gndown.com/".to_string()), None]);
+        super::note_pasted_page(std::slice::from_ref(&u), Some("https://www.gndown.com/14712.html".into()));
+        assert_eq!(super::referers(&u), [Some("https://www.gndown.com/14712.html".to_string()), Some("https://www.gndown.com/".to_string()), None]);
+        assert_eq!(super::referers("http://a.b:8080?x=1"), [Some("http://a.b:8080/".to_string()), None]);
+    }
+
     /// #544: the toolbar's path keeps its two ends, is from the top-level folder when it is in it.
     #[test]
     fn image_path_shown_from_its_folder_and_cut_in_the_middle() {
@@ -2902,7 +3145,7 @@ mod tests {
             let _ = s.write_all(&body);
         });
         let dest = dir.join("out");
-        assert!(super::download(&format!("http://127.0.0.1:{port}/x"), &dest));
+        assert!(super::download(&format!("http://127.0.0.1:{port}/x"), &dest, None));
         let ua = rx.recv().unwrap();
         assert!(ua.starts_with("user-agent: mozilla/5.0"), "got: {ua:?}");
         assert!(dest.fs_is_file());

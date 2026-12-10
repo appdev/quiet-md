@@ -390,6 +390,8 @@ impl Editor {
                 return;
             }
             d.started = true;
+            // Pressed on a picture, the press also began a text drag: the move is the block's.
+            self.dragging = false;
             if let Some(sel) = d.sel {
                 self.core.block_sel = Some(sel);
             }
@@ -448,12 +450,15 @@ impl Editor {
         // column and nesting) at its middle.
         let card = d.at - d.grab;
         let p = point(card.x + px(PAD), card.y + d.size.height.min(px(CARD_MAX_H)) / 2.);
+        // A picture goes beside another where the pointer is: it may be held anywhere, far
+        // from the card's left.
+        let beside = self.find_drop(d.at, &d.ids).filter(|b| b.side.is_some());
         // Over the slot, it stays: the blocks around it moved for it.
         let slot = d.land.as_ref().and_then(|l| l.rect.or_else(|| self.drag_fx.borrow().spacer.as_ref().and_then(|(_, r)| r.get())));
-        if d.drop.is_some() && slot.is_some_and(|r| r.contains(&p)) {
+        if beside.is_none() && d.drop.as_ref().is_some_and(|o| o.side.is_none()) && slot.is_some_and(|r| r.contains(&p)) {
             return;
         }
-        let drop = self.find_drop(p, &d.ids);
+        let drop = beside.or_else(|| self.find_drop(p, &d.ids));
         let key = drop.as_ref().filter(|d| d.side.is_none()).map(|d| (d.target, d.place));
         let land = match (key, &d.land) {
             (Some(k), Some(l)) if l.key == k => Some(l.clone()),
@@ -992,6 +997,7 @@ impl Editor {
             cache: Rc::new(RefCell::new(HashMap::new())),
             bounds: Rc::new(RefCell::new(HashMap::new())),
             ghost: true,
+            picture_export: false,
         };
         let core = &self.core;
         let mut col = div().flex().flex_col().pl(px(PAD)).w(b.width);

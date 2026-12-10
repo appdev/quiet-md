@@ -18,13 +18,13 @@ pub(crate) struct CachedLoad<T> {
 }
 
 enum CachedLoadState<T> {
-    Loading(FxHashSet<EntityId>),
+    Loading(FxHashSet<EntityId>, Vec<futures::channel::oneshot::Sender<()>>),
     Loaded(T),
 }
 
 impl<T: Clone + Send + 'static> CachedLoad<T> {
     pub(crate) fn new(future: impl Future<Output = T> + Send + 'static, cx: &App) -> Self {
-        let state = Rc::new(RefCell::new(CachedLoadState::Loading(FxHashSet::default())));
+        let state = Rc::new(RefCell::new(CachedLoadState::Loading(FxHashSet::default(), Vec::new())));
         let task = cx.background_executor().spawn(future);
         let task = cx.spawn({
             let state = Rc::downgrade(&state);
@@ -35,9 +35,10 @@ impl<T: Clone + Send + 'static> CachedLoad<T> {
                 };
                 let previous =
                     mem::replace(&mut *state.borrow_mut(), CachedLoadState::Loaded(result));
-                let CachedLoadState::Loading(views) = previous else {
+                let CachedLoadState::Loading(views, waiters) = previous else {
                     unreachable!("a cached load completes only once");
                 };
+                for waiter in waiters { let _ = waiter.send(()); }
                 cx.update(|cx| {
                     for view in views {
                         cx.notify(view);
@@ -50,15 +51,19 @@ impl<T: Clone + Send + 'static> CachedLoad<T> {
 
     pub(crate) fn get(&self) -> Option<T> {
         match &*self.state.borrow() {
-            CachedLoadState::Loading(_) => None,
+            CachedLoadState::Loading(..) => None,
             CachedLoadState::Loaded(result) => Some(result.clone()),
         }
     }
 
-    pub(crate) fn use_by(&self, view: EntityId) -> Option<T> {
+    pub(crate) fn use_by(&self, view: EntityId, wait: impl FnOnce() -> Option<futures::channel::oneshot::Sender<()>>) -> Option<T> {
         match &mut *self.state.borrow_mut() {
-            CachedLoadState::Loading(views) => {
+            CachedLoadState::Loading(views, waiters) => {
                 views.insert(view);
+                if let Some(waiter) = wait() {
+                    waiters.retain(|waiter| !waiter.is_canceled());
+                    waiters.push(waiter);
+                }
                 None
             }
             CachedLoadState::Loaded(result) => Some(result.clone()),
@@ -224,17 +229,17 @@ mod tests {
             (first_entity, second_entity)
         });
 
-        assert_eq!(load.use_by(first_entity.entity_id()), None);
-        assert_eq!(load.use_by(first_entity.entity_id()), None);
-        assert_eq!(load.use_by(second_entity.entity_id()), None);
+        assert_eq!(load.use_by(first_entity.entity_id(), || None), None);
+        assert_eq!(load.use_by(first_entity.entity_id(), || None), None);
+        assert_eq!(load.use_by(second_entity.entity_id(), || None), None);
 
         assert!(sender.send(42).is_ok());
         cx.run_until_parked();
 
         assert_eq!(first_notification_count.get(), 1);
         assert_eq!(second_notification_count.get(), 1);
-        assert_eq!(load.use_by(first_entity.entity_id()), Some(42));
-        assert_eq!(load.use_by(second_entity.entity_id()), Some(42));
+        assert_eq!(load.use_by(first_entity.entity_id(), || None), Some(42));
+        assert_eq!(load.use_by(second_entity.entity_id(), || None), Some(42));
     }
 
     #[gpui::test]

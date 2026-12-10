@@ -1,0 +1,15 @@
+[Unit]
+Description=Collect QingYu's Cloudflare distribution statistics
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+DynamicUser=yes
+Environment=QINGYU_CF_ZONE_ID=163a3e2bb83cef3de3e2735ee95eda86
+LoadCredential=cloudflare-token:/etc/qingyu-distribution/cloudflare-token
+ExecStart=/usr/bin/python3 /opt/qingyu-distribution/collect-distribution.py --source edge --send
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict

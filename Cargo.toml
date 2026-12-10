@@ -13,6 +13,7 @@ categories = ["text-editors"]
 # --features devtools`). Off in release builds: shipped apps cannot be scripted.
 [features]
 devtools = ["embed-xiaolai"]
+web-library = ["fdl_core/web-library"]
 # `embed-xiaolai`: the board's CJK font (14 MB) compiled in instead of fetched
 # when first needed (src/font_downloads.rs). On with `devtools`, so harness
 # screenshots never depend on the network; off in shipped builds.
@@ -20,16 +21,18 @@ embed-xiaolai = []
 
 # `fdl_core` is the GPUI-free document engine; plain `cargo test` covers both.
 [workspace]
-members = ["crates/core", "crates/cli", "crates/web-sync", "vendor/xim-ctext"]
+members = ["crates/core", "crates/document", "crates/html", "crates/cli", "crates/web-server", "vendor/xim-ctext"]
 # vendor/zed holds path dependencies with self-contained manifests, not members.
 # vendor/xim-ctext is a member so its tests run (vendor/xim-ctext/README.md).
 exclude = ["vendor", "tools/vendor-sync"]
-default-members = [".", "crates/core", "crates/cli"]
+default-members = [".", "crates/core", "crates/document", "crates/html", "crates/cli"]
 
 [dependencies]
 fdl_core = { path = "crates/core" }
+fdl_html = { path = "crates/html" }
 anyhow = "1.0.104"
 async-lock = "3.4"
+futures = "0.3"
 dirs = "7.0.0"
 gpui = { path = "vendor/zed/crates/gpui" }
 quick-xml = "0.37"
@@ -90,7 +93,6 @@ keyring-core = "=1.1.0"
 [target.'cfg(target_family = "wasm")'.dependencies]
 gpui_platform = { path = "vendor/zed/crates/gpui_platform", default-features = false }
 gpui_web = { path = "vendor/zed/crates/gpui_web", default-features = false }
-futures = "0.3"
 uuid = { version = "1.28.0", features = ["v4", "js"] }
 sys-locale = { version = "0.3.2", features = ["js"] }
 wasm-bindgen = "0.2"
@@ -101,13 +103,13 @@ wasm-bindgen-futures = "0.4"
 # The status bar's colour follows the look (`gpui_ios::ios::set_status_bar_style`).
 [target.'cfg(target_os = "ios")'.dependencies]
 gpui_ios = { path = "vendor/zed/crates/gpui_ios" }
-futures = "0.3"
 # Font downloads without curl (src/url_session.rs).
 objc2 = "0.6"
 block2 = "0.6"
 objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "block2", "NSArray", "NSData", "NSDate", "NSDictionary", "NSEnumerator", "NSError", "NSObject", "NSString", "NSURL", "NSURLRequest", "NSURLResponse", "NSURLSession"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
 core-graphics = "0.24"
 core-foundation = "=0.10.0"
 objc = "0.2"
@@ -129,7 +131,8 @@ windows-registry = "0.5"
 # PDF and printing (printing.rs): WebView2, on the same `windows` as GPUI.
 webview2-com = "0.38"
 # Files opened while Quiet runs go to the running copy through a named pipe (single_instance.rs).
-windows = { version = "0.61", features = ["Networking_Connectivity", "Win32_Foundation", "Win32_Globalization", "Win32_Graphics_Gdi", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_IO", "Win32_System_Memory", "Win32_System_Pipes", "Win32_UI_Controls_Dialogs", "Win32_UI_WindowsAndMessaging"] }
+windows = { version = "0.61", features = ["ApplicationModel_DataTransfer", "Networking_Connectivity", "Storage_Streams", "Win32_Foundation", "Win32_Globalization", "Win32_Graphics_Gdi", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_DataExchange", "Win32_System_IO", "Win32_System_Memory", "Win32_System_Ole", "Win32_System_Pipes", "Win32_UI_Controls_Dialogs", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+windows-future = "0.2"
 
 # GPUI is vendored from the Zed repository: an upstream snapshot plus our
 # patch series, kept in sync by tools/vendor-sync (vendor/PATCHES.md).
@@ -153,6 +156,49 @@ codegen-units = 1
 strip = "symbols"
 debug = "line-tables-only"
 split-debuginfo = "packed"
+
+# scripts/check.py's quick tiers (--dev and the push check): the workspace at opt-level 1 and incremental, so a
+# change rebuilds in seconds; dependencies at full speed, so the CPU-heavy sync and fuzz tests stay quick.
+[profile.quick]
+inherits = "release"
+opt-level = 1
+incremental = true
+codegen-units = 256
+
+[profile.quick.package."*"]
+opt-level = 3
+codegen-units = 16
+incremental = false
+
+# Debug builds (`cargo run`): the picture codecs and the resizer are 20–80× slower unoptimized,
+# so 分享 › 图片 took 2.6 s per background change there (release: 76 ms). Only they are
+# optimized; our code and the rest stay debuggable.
+[profile.dev.package.image]
+opt-level = 3
+
+[profile.dev.package.png]
+opt-level = 3
+
+[profile.dev.package.image-webp]
+opt-level = 3
+
+[profile.dev.package.zune-jpeg]
+opt-level = 3
+
+[profile.dev.package.zune-core]
+opt-level = 3
+
+[profile.dev.package.fdeflate]
+opt-level = 3
+
+[profile.dev.package.miniz_oxide]
+opt-level = 3
+
+[profile.dev.package.simd-adler32]
+opt-level = 3
+
+[profile.dev.package.crc32fast]
+opt-level = 3
 
 # The web demo (web/build.sh): small over fast, then wasm-opt -Oz.
 [profile.web]

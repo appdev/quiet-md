@@ -1,10 +1,8 @@
-// quiet.md 官网：public/ 下的静态页面，加 src/index.js 的 /api/stars（GitHub star 数，边缘缓存一小时）。
-// 部署：npx wrangler@4 deploy（在 site/ 目录下）。可选：npx wrangler@4 secret put GITHUB_TOKEN（任意只读 token，提高 GitHub 限额）。
+// 静态预览。正式官网由 appdev/QingYu 的 website/ 发布到 qynotes.com。
 {
-  "name": "quiet-md-site",
+  "name": "qingyu-gpui-site-preview",
   "main": "src/index.js",
   "compatibility_date": "2026-10-01",
   "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": ["/api/*"] },
-  "workers_dev": false,
-  "routes": [{ "pattern": "quiet.md", "custom_domain": true }]
+  "workers_dev": false
 }

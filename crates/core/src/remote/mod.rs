@@ -16,6 +16,7 @@ pub mod cloud;
 #[cfg(not(any(target_family = "wasm", target_os = "ios")))]
 mod curl;
 pub mod engine;
+pub mod qingyu;
 mod fake;
 #[cfg(not(any(target_family = "wasm", target_os = "ios")))]
 pub mod proxy;

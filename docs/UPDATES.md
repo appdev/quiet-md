@@ -1,10 +1,10 @@
 # Updates and forced updates
 
-`src/update.rs` keeps an installed copy current; fonts fetched on demand are in [Downloadable fonts](FONTS.md). Everything it trusts is signed with the release minisign key (`packaging/update-key.pub`; the secret key stays with the maintainer).
+`src/update.rs` keeps an installed GPUI build current. Production update checks require QingYu's release minisign public key at build time in `QUIET_MD_UPDATE_PUBKEY`.
 
 ## Ordinary updates
 
-`scripts/publish-downloads.sh <packages…>` uploads each package to `v<version>/`, signs it (trusted comment: the package's file name) and writes `latest/update-<platform>.json` last. The app reads that manifest 10 seconds after launch and every 12 hours while Settings › About › Automatic updates is on. The manifest is unsigned, so it can name only a package on download.quiet.md over HTTPS whose signature carries that package's own name, version included. Only newer versions are offered.
+`scripts/publish-downloads.sh <packages…>` uploads the GPUI build to `download.qynotes.com/quiet-md/`. Configure `QINGYU_DOWNLOAD_BUCKET` for that route and `QINGYU_UPDATE_PUBKEY_FILE` with the corresponding QingYu public-key file. The publisher writes signed packages under `v<version>/` and publishes `latest/update-<platform>.json` last. The app reads the manifest after launch and every 12 hours while automatic checks are on. It accepts packages from the configured HTTPS path whose signature includes the exact package name and version.
 
 From 0.2.2 on, a newer version downloads in the background as soon as the check finds it, with no progress, dialog or toast. Only once the package has passed every check (size, minisign signature under its own file name, and on macOS the code signature team) does a compact Update pill appear in the window header: beside the sidebar's buttons, or next to the Show sidebar button while the sidebar is hidden. One click saves open documents through the usual quit path and restarts into the new version (macOS: the bundle swap, Quiet.app replacing quiet.md.app; Windows: the installer with `/UPDATE=1`; Linux: the AppImage replaces itself). If starting the install fails, a toast gives the reason and a link to download the new version from the website.
 

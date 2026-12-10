@@ -1,4 +1,4 @@
-// The script API of `quiet run`, over one native call: __q(op, argsJson)
+// The script API of `qingyu run`, over one native call: __q(op, argsJson)
 // runs a Session operation and answers {ok} or {error}. Kept thin on
 // purpose: every method here is a command of the CLI under another name.
 "use strict";

@@ -59,10 +59,10 @@ pub fn set_fullscreen(on: bool) -> bool { FULLSCREEN.swap(on, Ordering::Relaxed)
 pub fn set_dark(on: bool) -> bool { DARK.swap(on, Ordering::Relaxed) != on }
 /// Run `f` in the dark look (`true`) or the light one, whatever the window shows.
 pub fn with_dark<R>(on: bool, f: impl FnOnce() -> R) -> R {
-    let was = SCHEME.with(|s| s.replace(Some(on)));
-    let r = f();
-    SCHEME.with(|s| s.set(was));
-    r
+    struct Reset(Option<bool>);
+    impl Drop for Reset { fn drop(&mut self) { SCHEME.with(|s| s.set(self.0)); } }
+    let _reset = Reset(SCHEME.with(|s| s.replace(Some(on))));
+    f()
 }
 /// Run `f` with the light colours (HTML export, printing, copy as rich text).
 pub fn light<R>(f: impl FnOnce() -> R) -> R {
@@ -82,19 +82,8 @@ pub fn adapt(c: Hsla) -> Hsla {
     d
 }
 
-/// Lightness mirrored in OKLab: white → L 0.23 (the page, #1c1c1c), the
-/// text (L 0.25) → L 0.91, black → white. Chroma and hue are kept; vivid
-/// colours (chroma ≥ 0.14) keep their own lightness within 0.62–0.86, pale
-/// ones follow the mirror, with a smooth blend between.
 fn to_dark(c: Hsla) -> Hsla {
-    let Rgba { r, g, b, a } = Rgba::from(c);
-    let [ll, oa, ob] = oklab(r, g, b);
-    let chroma = (oa * oa + ob * ob).sqrt();
-    let mirror = (1.137 - 0.907 * ll).clamp(0., 1.);
-    let t = ((chroma - 0.04) / 0.10).clamp(0., 1.);
-    let t = t * t * (3. - 2. * t);
-    let l2 = mirror + (ll.clamp(0.62, 0.86) - mirror) * t;
-    srgb(l2, oa, ob, a)
+    crate::themes::ui_color(fdl_html::color::to_dark(crate::themes::html_color(c)))
 }
 
 /// WCAG relative luminance of an opaque colour.
@@ -111,26 +100,7 @@ fn luminance(c: Hsla) -> f32 {
 /// read are unchanged.
 pub fn lift(c: Hsla, min: f32) -> Hsla {
     if !dark() { return c }
-    let pc = Rgba::from(adapt(gpui::white()));
-    let page = luminance(pc.into());
-    // a translucent colour (Obsidian's faint greys) reads as what it makes over the page
-    let Rgba { r, g, b, a } = Rgba::from(c);
-    let over = |v: f32, p: f32| p + (v - p) * a;
-    let c: Hsla = Rgba { r: over(r, pc.r), g: over(g, pc.g), b: over(b, pc.b), a: 1. }.into();
-    let reads = |x: Hsla, m: f32| (luminance(x) + 0.05) / (page + 0.05) >= m;
-    if reads(c, min) { return c }
-    // lifted past `min`: antialiased strokes and 1px edges read about a tenth below their colour
-    let min = min * 1.15;
-    let reads = |x: Hsla| reads(x, min);
-    let Rgba { r, g, b, a } = Rgba::from(c);
-    let [l, oa, ob] = oklab(r, g, b);
-    let mut up = l;
-    while up < 0.98 {
-        up = (up + 0.01).min(0.98);
-        let x = srgb(up, oa, ob, a);
-        if reads(x) { return x }
-    }
-    srgb(0.98, oa, ob, a)
+    crate::themes::ui_color(fdl_html::color::lift(crate::themes::html_color(c), min))
 }
 
 /// WCAG contrast of two opaque colours.
@@ -170,36 +140,63 @@ pub fn under_white(fill: Hsla, min: f32) -> Hsla {
     srgb(0.2, oa, ob, a)
 }
 
-/// The text highlight to draw for light-look highlight `c` (a marker colour at its strength, 35% or
-/// 65%): in dark mode the marker's hue laid into the page, opaque, as strong as the page's ink allows.
-/// It used to be a fixed 22–28% tint, which left every highlight a dim grey-blue barely off the page
-/// (a user's report, 12-07). Now the strong row takes up to 80% of the hue and the light row up to
-/// half as much, each held back only as far as the page's ink must read on it at 4.5:1 (with `lift`'s
-/// antialiasing margin), so the hues stay apart and the two rows stay apart. Text on it keeps the dark
-/// page's ink, see `on_mark`.
+/// Feishu's dark text highlights: `--ccmtoken-doc-highlightcolor-{hue}-{soft,solid}` under
+/// `html[data-theme="dark"]`, read from a Feishu doc's stylesheet (12-09) — one vivid colour per hue
+/// at the light row's and the strong row's opacity, laid over the page (#1a1a1a there, #1c1c1c here),
+/// with the page's ink kept on top. (hue, light row, strong row), each (r, g, b, opacity). Grey has a
+/// fainter third step, `neutral-light`, which the Feishu look's 浅灰 uses (`dark_mark("gray-faint")`).
+const DARK_MARKS: [(&str, (u8, u8, u8, f32), (u8, u8, u8, f32)); 8] = [
+    ("gray", (80, 80, 80, 0.5), (95, 95, 95, 0.6)),
+    ("gray-faint", (67, 67, 67, 0.4), (67, 67, 67, 0.4)),
+    ("red", (240, 91, 86, 0.28), (240, 91, 86, 0.47)),
+    ("orange", (242, 150, 44, 0.22), (242, 150, 44, 0.36)),
+    ("yellow", (245, 226, 49, 0.16), (245, 226, 49, 0.26)),
+    ("green", (84, 194, 72, 0.22), (84, 194, 72, 0.36)),
+    ("blue", (76, 136, 255, 0.28), (76, 136, 255, 0.46)),
+    ("purple", (151, 98, 245, 0.31), (151, 98, 245, 0.51)),
+];
+
+/// The dark highlight for `hue` (a `DARK_MARKS` name), light or strong row: opaque, over the page.
+pub fn dark_mark(hue: &str, strong: bool) -> Option<Hsla> {
+    let &(_, l, s) = DARK_MARKS.iter().find(|m| m.0 == hue)?;
+    let (r, g, b, a) = if strong { s } else { l };
+    let Rgba { r: pr, g: pg, b: pb, .. } = Rgba::from(adapt(gpui::white()));
+    let m = |v: u8, p: f32| p + (v as f32 / 255. - p) * a;
+    Some(Rgba { r: m(r, pr), g: m(g, pg), b: m(b, pb), a: 1. }.into())
+}
+
+/// The text highlight to draw for light-look highlight `c` (a theme's own highlight colour): itself,
+/// or in dark mode the `DARK_MARKS` hue nearest to it — grey when it is all but colourless — in the
+/// strong row when it is deep (OKLab lightness over white below 0.86), else the light row. It used
+/// to mix the pastel itself into the page, which left every highlight a dim grey (user reports 12-07,
+/// 12-09). The editor's own palette names its row (`bg_color`), it does not guess.
 pub fn mark(c: Hsla) -> Hsla {
     if !dark() { return c }
     let key = [c.h.to_bits(), c.s.to_bits(), c.l.to_bits(), c.a.to_bits()];
     if let Some(d) = MARKED.with(|m| m.borrow().get(&key).copied()) { return d }
     let Rgba { r, g, b, a } = Rgba::from(c);
-    let Rgba { r: pr, g: pg, b: pb, .. } = Rgba::from(adapt(gpui::white()));
-    let ink = Theme::text();
-    let at = |k: f32| -> Hsla { let m = |v: f32, p: f32| p + (v - p) * k; Rgba { r: m(r, pr), g: m(g, pg), b: m(b, pb), a: 1. }.into() };
-    // the most hue the ink still reads on
-    let mut most = 0.8;
-    while most > 0.1 && contrast(ink, at(most)) < 4.5 * 1.1 { most -= 0.02; }
-    let strong = a > 0.5;
-    let k = if strong { most } else { (most * 0.5).max(0.12) };
-    let d = at(k);
+    let over = |v: f32| 1. + (v - 1.) * a;
+    let [l, oa, ob] = oklab(over(r), over(g), over(b));
+    let hue_of = |oa: f32, ob: f32| ob.atan2(oa);
+    let name = if (oa * oa + ob * ob).sqrt() < 0.02 { "gray" } else {
+        let h = hue_of(oa, ob);
+        let gap = |x: f32| { let d = (x - h).abs() % std::f32::consts::TAU; d.min(std::f32::consts::TAU - d) };
+        DARK_MARKS.iter().skip(2).min_by(|x, y| {
+            let at = |m: &(&str, (u8, u8, u8, f32), (u8, u8, u8, f32))| { let (r, g, b, _) = m.2; let [_, a, b] = oklab(r as f32 / 255., g as f32 / 255., b as f32 / 255.); gap(hue_of(a, b)) };
+            at(x).total_cmp(&at(y))
+        }).map_or("gray", |m| m.0)
+    };
+    let d = dark_mark(name, l < 0.86).unwrap_or(c);
     MARKED.with(|m| m.borrow_mut().insert(key, d));
     d
 }
 
-/// Text drawn on a highlight (`color`, already adapted). On the dark tint `mark` gives it stays the
-/// dark page's ink, lifted where a coloured run would sink into its own tint (`lift`).
-pub fn on_mark(c: Hsla) -> Hsla {
+/// Text drawn on highlight `bg` (`color` already adapted). In the dark the page's ink reads on every
+/// `DARK_MARKS` tint as it is; a coloured run is lifted to read on the page and then on the tint
+/// itself, so red on 红 doesn't sink into it (`lift`, `lift_on`).
+pub fn on_mark(c: Hsla, bg: Hsla) -> Hsla {
     if !dark() { return c }
-    lift(c, 4.5)
+    lift_on(lift(c, 4.5), bg, 4.5)
 }
 
 // sRGB ⇄ OKLab with Björn Ottosson's matrices, kept digit for digit.
@@ -258,95 +255,7 @@ pub fn mix(a: u32, b: u32, t: f32) -> Hsla {
     ta(m(ch(16)), m(ch(8)), m(ch(0)), 1.)
 }
 
-/// The palette on the ramp names the code was written against
-/// (`N*` neutrals, `B*` accent, `R*` / `O*` reds and oranges), so every
-/// `craft::N300` still means "border", `N600` "secondary text" and so on.
-/// Neutrals are measured greys; `B*` is built around the accent
-/// (#3A85F7); `R*` / `O*` are Tailwind v4 ramps.
-#[allow(dead_code)]
-pub mod craft {
-    pub const N00: u32 = 0xffffff;
-    /// Code block fill.
-    pub const N50: u32 = 0xfbfbfb;
-    /// Popover / quick-entry body.
-    pub const N100: u32 = 0xf7f7f7;
-    /// Inactive chrome.
-    pub const N200: u32 = 0xf1f2f3;
-    /// Code block border, card hairlines (opaque on white).
-    pub const N300: u32 = 0xeaebeb;
-    /// Selected sidebar row, opaque.
-    pub const N350: u32 = 0xdedfe0;
-    pub const N400: u32 = 0xc9cacb;
-    /// Quaternary text, inactive glyphs.
-    pub const N500: u32 = 0x9c9fa0;
-    /// Secondary text (dates, meta).
-    pub const N600: u32 = 0x737477;
-    pub const N650: u32 = 0x5d6064;
-    /// Sidebar rows (text at 85% on the sidebar).
-    pub const N700: u32 = 0x3f4143;
-    /// Toolbar glyphs.
-    pub const N800: u32 = 0x303335;
-    /// Text (`.page` color).
-    pub const N900: u32 = 0x1f2225;
-    pub const N950: u32 = 0x141517;
-    pub const N1000: u32 = 0x000000;
-    pub const B50: u32 = 0xf0f5fe;
-    pub const B100: u32 = 0xe3edfd;
-    pub const B200: u32 = 0xc6dafc;
-    pub const B300: u32 = 0x9cc0fa;
-    pub const B350: u32 = 0x80aef9;
-    pub const B400: u32 = 0x5d99f8;
-    /// The accent: caret, primary button, menu highlight.
-    pub const B500: u32 = 0x3a85f7;
-    pub const B600: u32 = 0x2f74e0;
-    pub const B700: u32 = 0x2660c0;
-    pub const B800: u32 = 0x1d4b96;
-    pub const B900: u32 = 0x14356a;
-    pub const R50: u32 = 0xfef2f2;
-    pub const R100: u32 = 0xffe2e2;
-    pub const R200: u32 = 0xffc9c9;
-    pub const R300: u32 = 0xffa2a2;
-    pub const R350: u32 = 0xff6467;
-    pub const R400: u32 = 0xfb2c36;
-    pub const R500: u32 = 0xe7000b;
-    pub const R600: u32 = 0xc10007;
-    pub const R700: u32 = 0x9f0712;
-    pub const R800: u32 = 0x82181a;
-    pub const R900: u32 = 0x460809;
-    pub const O50: u32 = 0xfff7ed;
-    pub const O100: u32 = 0xffedd4;
-    pub const O200: u32 = 0xffd6a8;
-    pub const O300: u32 = 0xffb86a;
-    pub const O350: u32 = 0xff8904;
-    pub const O400: u32 = 0xff6900;
-    pub const O500: u32 = 0xf54900;
-    pub const O600: u32 = 0xca3500;
-    pub const O700: u32 = 0x9f2d00;
-    pub const O800: u32 = 0x7e2a0c;
-    pub const O900: u32 = 0x441306;
-
-    /// The secondary accents some controls use (dialog buttons, countdown,
-    /// focus rings, success): one accent family and a green.
-    pub mod old {
-        pub const B50: u32 = 0xf0f5fe;
-        pub const B100: u32 = 0xe3edfd;
-        pub const B200: u32 = 0xc6dafc;
-        pub const B300: u32 = 0x9cc0fa;
-        pub const B400: u32 = 0x5d99f8;
-        pub const B500: u32 = 0x3a85f7;
-        pub const B600: u32 = 0x2f74e0;
-        pub const B700: u32 = 0x2660c0;
-        pub const G500: u32 = 0x00c950;
-        pub const O500: u32 = 0xfe9a00;
-    }
-
-    /// Window surfaces (measured on the key window).
-    /// The sunken surface: the sidebar material, here the whole window
-    /// behind the note.
-    pub const WINDOW: u32 = 0xeff0f1;
-    /// The chrome between floating panels.
-    pub const CHROME: u32 = 0xe6e7e8;
-}
+pub use fdl_html::color::craft;
 
 /// The platform's sans: the interface's family unless 外观 › 界面字体 says
 /// otherwise, and the document's when its theme names no family. On Linux
@@ -589,7 +498,8 @@ pub fn bg_color(name: &str) -> Option<Hsla> {
     let (h, strong) = split(name)?;
     let m = hue::of(h)?;
     let (r, g, b) = ((m.1 >> 16) as u8, (m.1 >> 8) as u8, m.1 as u8);
-    Some(mark(rgbaf(r, g, b, if strong { 0.65 } else { 0.35 })))
+    if dark() { return dark_mark(h, strong) }
+    Some(rgbaf(r, g, b, if strong { 0.65 } else { 0.35 }))
 }
 
 /// Block background (blocks, table cells): the block decoration, the
@@ -644,44 +554,8 @@ pub const SIDEBAR_MIN_CONTENT: f32 = 540.0;
 pub fn traffic_lights() -> bool { cfg!(target_os = "macos") || (cfg!(target_family = "wasm") && !crate::cloud::web_client()) }
 pub fn traffic_lights_w() -> f32 { if traffic_lights() { 92.0 } else { 12.0 } }
 
-/// (font size, line height, margin top, margin bottom) per block.
-pub struct BlockMetrics {
-    pub size: f32,
-    pub line_height: f32,
-    pub mt: f32,
-    pub mb: f32,
-}
+pub use fdl_html::theme::{BlockMetrics, TITLE};
 
-/// The text styles on Mac (iOS px × 0.882353): Title 21 / 700,
-/// Subtitle 19 / 700, Heading 18 / 600, Strong 16 / 600; H5+ are body size
-/// at 600. Line heights are multipliers on the font's natural line
-/// height (1.19em); margins are padding-top / -bottom.
-pub fn heading_metrics(level: u8) -> BlockMetrics {
-    // Paddings are px as pt: measured gaps match them unscaled.
-    let (size, lh, mt, mb) = match level {
-        1 => (21.0, 27.0, 48.0, 16.0),
-        2 => (19.0, 25.0, 36.0, 16.0),
-        3 => (18.0, 24.0, 28.0, 12.0),
-        4 => (16.0, 25.0, 16.0, 16.0),
-        _ => (15.0, 22.0, 13.0, 13.0),
-    };
-    BlockMetrics { size, line_height: lh, mt, mb }
-}
-
-/// Body text: 15pt, 1.25 × natural line height ≈ 22pt; single-line
-/// paragraphs repeat every 35pt, so 13pt between blocks.
-pub const BODY_SIZE: f32 = 15.0;
-pub const BLOCK_GAP: f32 = 13.0;
-
-/// Heading weight per level (Title / Subtitle 700, Heading / Strong 600).
-pub fn heading_weight(level: u8) -> gpui::FontWeight {
-    if level <= 2 { gpui::FontWeight::BOLD } else { gpui::FontWeight::SEMIBOLD }
-}
-
-/// Page title: Quiet uses 34 / 55.25 Bold, larger than the 21pt
-/// reference `.pageTitle`, to match preview typography; the larger title is
-/// an intentional deviation, not a measurement.
-pub const TITLE: BlockMetrics = BlockMetrics { size: 34.0, line_height: 55.25, mt: 0.0, mb: 0.0 };
 
 #[cfg(all(test, target_os = "linux"))]
 mod linux_tests {
@@ -703,18 +577,33 @@ mod linux_tests {
 #[cfg(test)]
 mod mark_tests {
     use super::*;
-    /// Dark highlights: every one reads under the page's ink, stands off the page, and the strong row
-    /// is deeper than the light one (they were all a dim grey-blue, 12-07).
+    /// Dark highlights (Feishu's dark tokens): the page's ink reads on every one, each stands off the
+    /// page — the light row too — the strong row is clearly deeper than the light one, the hues stay
+    /// apart, a coloured run reads on its own tint, and the light look is untouched (12-07, 12-09).
     #[test]
     fn dark_highlights_read_and_stay_apart() {
+        let hues = ["gray", "red", "orange", "yellow", "green", "blue", "purple"];
+        let light: Vec<_> = hues.iter().map(|h| (bg_color(&format!("light-{h}")).unwrap(), bg_color(h).unwrap())).collect();
+        assert_eq!(light[1].0, rgbaf(0xff, 0x98, 0x98, 0.35), "light look unchanged");
         with_dark(true, || {
             let (ink, page) = (Theme::text(), adapt(gpui::white()));
-            for h in ["gray", "red", "orange", "yellow", "green", "blue", "purple"] {
+            let mut strong = vec![];
+            for h in hues {
                 let (l, s) = (bg_color(&format!("light-{h}")).unwrap(), bg_color(h).unwrap());
                 assert!(contrast(ink, l) >= 4.5 && contrast(ink, s) >= 4.5, "{h}: ink {:.2} / {:.2}", contrast(ink, l), contrast(ink, s));
-                assert!(contrast(s, page) >= 1.25, "{h}: strong {:.2} off the page", contrast(s, page));
-                assert!(luminance(s) > luminance(l) + 0.005, "{h}: rows apart");
+                assert!(contrast(l, page) >= 1.15, "{h}: light {:.2} off the page", contrast(l, page));
+                assert!(contrast(s, page) >= 1.4, "{h}: strong {:.2} off the page", contrast(s, page));
+                assert!(contrast(s, l) >= 1.12, "{h}: rows {:.2} apart", contrast(s, l));
+                let red = on_mark(text_color("red").unwrap(), s);
+                assert!(contrast(red, s) >= 4.5, "{h}: red text on it {:.2}", contrast(red, s));
+                strong.push(s);
             }
+            // the coloured strong rows are told apart by hue: OKLab a/b at least 0.03 apart
+            for i in 1..strong.len() { for j in i + 1..strong.len() {
+                let (Rgba { r, g, b, .. }, Rgba { r: r2, g: g2, b: b2, .. }) = (Rgba::from(strong[i]), Rgba::from(strong[j]));
+                let ([_, a1, b1], [_, a2, b2]) = (oklab(r, g, b), oklab(r2, g2, b2));
+                assert!(((a1 - a2).powi(2) + (b1 - b2).powi(2)).sqrt() > 0.03, "{} / {} too alike", hues[i], hues[j]);
+            } }
         });
     }
 }

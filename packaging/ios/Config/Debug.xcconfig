@@ -1,5 +1,2 @@
 #include "Base.xcconfig"
-// Development builds talk to production too (hand testing runs there); staging is for automated
-// end-to-end runs and the service's smoke tests: QUIET_CLOUD_API = https:/$()/staging.api.quiet.md
-QUIET_CLOUD_API = https:/$()/api.quiet.md
 CARGO_PROFILE = release

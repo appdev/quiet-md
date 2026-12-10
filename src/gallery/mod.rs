@@ -9,6 +9,7 @@
 //! never opens, reads or sets up a library.
 
 mod pages;
+mod mobile;
 mod sync;
 
 use crate::design::{Button, ButtonSize, Segment, Segmented, Toast, ToastTone, color, icon};
@@ -41,7 +42,7 @@ fn open(cx: &mut App) {
     let bounds = Bounds::centered(None, size(px(1360.), px(900.)), cx);
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(bounds)),
-        titlebar: Some(TitlebarOptions { title: Some("Quiet 组件库".into()), ..Default::default() }),
+        titlebar: Some(TitlebarOptions { title: Some(crate::settings::tr("轻羽组件库", "QingYu Components").into()), ..Default::default() }),
         window_min_size: Some(size(px(720.), px(480.))),
         focus: !crate::devtools::scripted(),
         ..Default::default()
@@ -54,7 +55,7 @@ pub(crate) type K = (&'static str, usize);
 
 /// The pages: name, what is on it, how to draw it.
 type Page = fn(&mut Gallery, &mut Window, &mut Context<Gallery>) -> Div;
-const PAGES: [(&str, &str, Page); 15] = [
+const PAGES: [(&str, &str, Page); 16] = [
     ("按钮", "Button：六种变体、五种尺寸、图标按钮、工具按钮", pages::buttons),
     ("输入", "Field、Select、Textarea、Label", pages::fields),
     ("选择控件", "Checkbox、Radio、Switch、Segmented、Swatch、Slider", pages::toggles),
@@ -69,6 +70,7 @@ const PAGES: [(&str, &str, Page); 15] = [
     ("记录详情", "展开一条记录", pages::record),
     ("单元格编辑器", "日期、关联、编辑选项", pages::editors),
     ("编辑器工具条", "Toggle、ButtonGroup、Toolbar；选中文字工具条、块手柄", pages::toolbars),
+    ("移动端", "手机页面（飞书风格）：TopBar、GlassButton、GlassGroup、GlassItem、ListGroup、ListRow、Switch、Stepper、SearchPill、SwipePill、大标题、分组标题、分组说明", mobile::mobile),
     ("同步", "云同步：设置 › 同步的各状态、文件夹行、侧栏标记、冲突提示条；Progress、Avatar、Spinner、StatusDot、Notice", sync::sync),
 ];
 

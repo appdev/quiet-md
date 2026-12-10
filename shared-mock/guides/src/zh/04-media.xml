@@ -8,9 +8,9 @@
 <h2>图片查看器</h2><p>再次点击已选中的图片，即可打开查看器。</p><table><colgroup><col width="300"/><col width="390"/></colgroup><tbody><tr><td><p>放大 / 缩小</p></td><td><p><code>⌘ +</code> / <code>⌘ -</code>，或 <code>↑</code> / <code>↓</code></p></td></tr><tr><td><p>适应页面 / 原始尺寸</p></td><td><p><code>⌘ 0</code> / <code>⌘ 1</code></p></td></tr><tr><td><p>上一张 / 下一张</p></td><td><p><code>←</code> / <code>→</code></p></td></tr><tr><td><p>旋转 / 关闭</p></td><td><p><code>R</code> / <code>Esc</code></p></td></tr></tbody></table>
 <h2>网络图片</h2><p>从网页粘贴来的内容，可能通过网址引用图片。在 设置 › 网络与隐私 中可以打开“自动下载网络图片”。关闭时，网络图片先显示为占位，等你点击后才加载。</p>
 <h1>附件与视频</h1><p>在斜杠菜单中选择“视频或文件”，或者直接把文件拖进文档。PDF、Office 文档、音频、视频和压缩包都会复制一份到文档文件夹里。</p>
-<h2>附件的三种展示方式</h2><h3>卡片视图</h3><p>以紧凑的卡片显示文件的图标、名称和大小。</p><figure view-type="Card"><source path="assets/guides/quiet-md-cheatsheet.pdf" name="quiet-md-cheatsheet.pdf"/></figure>
+<h2>附件的三种展示方式</h2><h3>卡片视图</h3><p>以紧凑的卡片显示文件的图标、名称和大小。</p><figure view-type="Card"><source path="assets/guides/qingyu-shortcuts-zh.pdf" name="qingyu-shortcuts-zh.pdf"/></figure>
 <h3>预览视图</h3><p>直接在笔记里展示支持的内容：PDF、Office 文档、图片、文本和代码。音频文件可以显示播放器。</p><figure view-type="Preview"><source path="assets/guides/meeting-notes.md" name="meeting-notes.md"/></figure>
-<h3>文本视图</h3><p>在句子中间提到某个文件，比如这份参考资料：<source path="assets/guides/quiet-md-cheatsheet.pdf" name="quiet-md-cheatsheet.pdf"/>。</p>
+<h3>文本视图</h3><p>在句子中间提到某个文件，比如这份参考资料：<source path="assets/guides/qingyu-shortcuts-zh.pdf" name="qingyu-shortcuts-zh.pdf"/>。</p>
 <h2>打开与另存</h2><ul><li>再次点击已选中的文件，会用系统自带的查看器打开它（Mac 上是“快速查看”）。点击“全屏”按钮效果相同。</li><li>点击“下载”，可以把文件另存一份到文档文件夹之外。</li><li>MP4、MOV 和 M4V 支持视频预览。其他格式可以保留为卡片，用外部应用打开。</li></ul>
 <h1>文档图标</h1><p>把指针移到标题上方，点击“添加图标”，即可选择一个表情符号。点击已有的图标，可以搜索、按分类浏览、随机挑选或移除。</p><p>这些指南使用的是默认图标。在侧栏中，带有子文档的文档仍显示自己的图标，并多出一个展开箭头。</p>
 <h1>封面</h1><p>封面是显示在文档标题上方的一条横幅。这篇指南就有封面，其他大多数指南没有。</p><h2>选择封面</h2><p>把指针移到标题上方，点击“添加封面”。可以从官方图库中挑选，也可以本地上传自己的图片。宽幅图片效果最好，推荐尺寸约 2000 × 400 像素。</p>

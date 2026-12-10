@@ -132,7 +132,8 @@ impl UreqHttp {
         // `QUIET_CLOUD_TRACE=1`: each request and how long it took, on stderr.
         if std::env::var_os("QUIET_CLOUD_TRACE").is_some() {
             let what = match &r { Ok(x) => x.status.to_string(), Err(e) => e.to_string() };
-            eprintln!("[cloud] {method} {} {what} {} ms", path.split('?').next().unwrap_or(""), t.elapsed().as_millis());
+            let path = path.split('?').next().unwrap_or("");
+            eprintln!("[cloud] {method} {} {what} {} ms", super::qingyu::share::trace_path(path), t.elapsed().as_millis());
         }
         r
     }
@@ -148,7 +149,10 @@ fn once(agent: &ureq::Agent, req: Request, counted: &dyn Fn(u64), stop: Option<&
     let sent = match req.body {
         // Read out as it is written to the connection, so a long upload can say how far it has got.
         Some(body) => {
-            b = b.header("Content-Length", body.len().to_string());
+            // 预签名上传的请求头里可能已带 Content-Length（轻羽云 upload-authorize），再加一个 ureq 会拒发
+            if !req.headers.iter().any(|(k, _)| k.eq_ignore_ascii_case("content-length")) {
+                b = b.header("Content-Length", body.len().to_string());
+            }
             let mut reader = Counted { body: std::io::Cursor::new(body), sent: counted, at: 0, stop };
             agent.run(b.body(ureq::SendBody::from_reader(&mut reader)).map_err(|e| (Error::Other(e.to_string()), false))?)
         }

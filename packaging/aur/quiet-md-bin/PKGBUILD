@@ -29,7 +29,9 @@ prepare() {
 package() {
   cd squashfs-root
   # Only the two programs: the AppImage's bundled libraries are for old distributions.
-  install -Dm755 -t "$pkgdir/usr/bin" usr/bin/{quiet_md,quiet}
+  local cli=usr/bin/qingyu
+  [[ -x "$cli" ]] || cli=usr/bin/quiet  # Older published AppImages.
+  install -Dm755 -t "$pkgdir/usr/bin" usr/bin/quiet_md "$cli"
   local desktop=com.s1dashu.quietmd.desktop
   install -Dm644 "$desktop" "$pkgdir/usr/share/applications/$desktop"
   sed -i '/^X-AppImage-Version=/d' "$pkgdir/usr/share/applications/$desktop"

@@ -1,39 +1,17 @@
-# The Getting Started screenshots of the guides' own library (shots.sh; home.jpg is
-# the README's folder page). Offscreen shots, put on the meadow by compose.py.
-resize 1280 800
-wait 1500
-row Documents
-wait 600
-row Writing: text, lists and callouts
-wait 1200
-move 1270 790
-wait 400
-shot editor
+# The toolbar and slash menu in the sample note written by shots.sh.
 resize 900 600
-wait 700
-move 890 590
-wait 400
-key cmd-n
-wait 900
-type Weekend plans
-key enter
-wait 300
-type This week's notes are organized. Time to write the review.
-key enter
-type Select some text to reveal the formatting toolbar.
-key enter
-type Share the first draft with the team before Friday.
-wait 300
-key up
+wait 1900
+row @TITLE@
+wait 1400
+showing @TITLE@
+click 390 247
 key cmd-left
-key right right right right
-key shift-right shift-right shift-right shift-right shift-right shift-right shift-right shift-right shift-right
-wait 900
+key shift-right shift-right shift-right shift-right shift-right shift-right shift-right
+wait 650
 shot toolbar
-key down
 key down
 key cmd-right
 key enter
 type /
-wait 900
+wait 750
 shot slash

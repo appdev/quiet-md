@@ -21,6 +21,7 @@ mod grid;
 mod keys;
 mod menus;
 mod notes;
+mod pages_ask;
 mod panels;
 mod record;
 pub mod still;
@@ -36,6 +37,8 @@ pub(crate) use notes::editors as note_editors;
 use crate::input::{TextField, TextFieldEvent};
 use gpui::prelude::FluentBuilder;
 use gpui::*;
+#[cfg(all(target_family = "wasm", feature = "web-library"))]
+use fdl_core::vfs::PathExt;
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -58,7 +61,36 @@ pub struct BaseState {
     save: Option<Task<()>>,
     /// A 版本历史 snapshot: shown, never written (an edit changes a copy and is gone).
     pub read_only: bool,
+    /// 文件夹表: the rows are the pages of a folder (`path`), not a file's (`folder.rs`).
+    pub folder: Option<FolderSource>,
 }
+
+/// A folder table's source: where each row and column came from, what was asked of the library.
+pub struct FolderSource {
+    pub map: folder::Folder,
+    /// The table's name (the folder's).
+    name: String,
+    /// Changes already handed to the library (`FolderEvent::Ops`), not to be asked again: new rows by
+    /// record, renames and trashings by what they say.
+    asked: HashSet<String>,
+    /// The views as last handed out (`FolderEvent::Views`).
+    views: String,
+    /// What was read of each page, for the next look to read only what changed.
+    cache: folder::Cache,
+    /// Being read (in the background): pages read so far, of how many.
+    loading: Option<(std::sync::Arc<std::sync::atomic::AtomicUsize>, usize)>,
+    /// The library the pages are in: their properties are written through it (版本历史, an open editor).
+    store: Option<crate::shared_store::SharedStore>,
+}
+
+/// What a folder table asks of the app around it.
+pub enum FolderEvent {
+    /// Pages to make, rename or put in the trash: the library's own doing, so they keep ids and history.
+    Ops(Vec<folder::Change>),
+    /// The views changed: kept with the folder's view settings.
+    Views(String),
+}
+impl EventEmitter<FolderEvent> for BaseState {}
 
 impl BaseState {
     /// The state of the file at `path`, read now if no view has it open.
@@ -68,7 +100,7 @@ impl BaseState {
         let s = cx.new(|cx| {
             // a version kept under .quiet/history is history: look, don't touch
             let read_only = path.components().any(|c| c.as_os_str() == ".quiet") && path.components().any(|c| c.as_os_str() == "history");
-            let mut s = BaseState { doc: Doc::default(), path: path.clone(), error: None, stamp: None, save: None, read_only };
+            let mut s = BaseState { doc: Doc::default(), path: path.clone(), error: None, stamp: None, save: None, read_only, folder: None };
             s.read();
             cx.on_release(|s: &mut BaseState, _| s.write()).detach();
             s
@@ -79,7 +111,144 @@ impl BaseState {
         s
     }
 
-    #[cfg(not(target_family = "wasm"))]
+    /// Capture an embedded table without running the editor's save-on-open path.
+    pub(crate) fn picture_snapshot(path: &Path, cx: &mut App) -> Entity<BaseState> {
+        let live = cx.default_global::<Hub>().0.get(path).and_then(WeakEntity::upgrade);
+        cx.new(|cx| {
+            let mut snapshot = Self { doc: Doc::default(), path: path.into(), error: None, stamp: None, save: None, read_only: true, folder: None };
+            if let Some(live) = live {
+                let live = live.read(cx);
+                snapshot.doc = live.doc.clone();
+                snapshot.error = live.error.clone();
+            } else {
+                snapshot.read();
+            }
+            snapshot
+        })
+    }
+
+    /// The 文件夹表 of folder `dir` (named `name`, its views as `views` kept them), read now if no view has it open.
+    pub fn open_folder(dir: &Path, name: &str, views: Option<String>, cx: &mut App) -> Entity<BaseState> {
+        if let Some(s) = cx.default_global::<Hub>().0.get(dir).and_then(|w| w.upgrade()) { return s; }
+        let dir = dir.to_path_buf();
+        let store = cx.try_global::<crate::shared_store::SharedStore>().cloned();
+        let s = cx.new(|cx| {
+            let src = FolderSource { map: Default::default(), name: name.to_string(), asked: HashSet::new(), views: views.unwrap_or_default(), cache: Default::default(), loading: None, store };
+            let mut s = BaseState { doc: Doc::default(), path: dir.clone(), error: None, stamp: None, save: None, read_only: false, folder: Some(src) };
+            s.read_folder(cx);
+            cx.on_release(|s: &mut BaseState, _| s.write()).detach();
+            s
+        });
+        let hub = cx.default_global::<Hub>();
+        hub.0.retain(|_, w| w.upgrade().is_some());
+        hub.0.insert(dir, s.downgrade());
+        s
+    }
+
+    /// The folder's pages as they are on disk: their names, sizes and times (a 文件夹表's `stamp`).
+    fn folder_stamp(dir: &Path) -> Option<u64> {
+        use std::hash::{Hash, Hasher};
+        let mut h = rustc_hash::FxHasher::default();
+        for n in folder::page_files(dir) { n.hash(&mut h); folder::file_stamp(&dir.join(&n)).hash(&mut h); }
+        Some(h.finish())
+    }
+
+    /// Read the folder's pages in the background (a folder of thousands takes a while), showing
+    /// how far along it is; the table comes when they are all in.
+    fn read_folder(&mut self, cx: &mut Context<Self>) {
+        let Some(src) = self.folder.as_mut() else { return };
+        if src.loading.is_some() { return }
+        let done = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        src.loading = Some((done.clone(), folder::page_files(&self.path).len()));
+        let (dir, name, views, mut cache) = (self.path.clone(), src.name.clone(), src.views.clone(), std::mem::take(&mut src.cache));
+        cx.spawn(async move |this, cx| {
+            let read = cx.background_spawn(async move {
+                let r = folder::load_with(&dir, &name, (!views.is_empty()).then_some(views.as_str()), &mut cache, &done);
+                (r, cache)
+            });
+            // the count goes up while the pages come in
+            let tick = cx.spawn({ let this = this.clone(); async move |cx| loop {
+                cx.background_executor().timer(Duration::from_millis(150)).await;
+                if this.update(cx, |_, cx| cx.notify()).is_err() { break }
+            }});
+            let (r, cache) = read.await;
+            drop(tick);
+            let _ = this.update(cx, |s, cx| { s.took(r, cache); cx.notify(); });
+        }).detach();
+    }
+
+    /// The folder as read (`read_folder`, `follow_folder`).
+    fn took(&mut self, r: std::io::Result<(Base, folder::Folder)>, cache: folder::Cache) {
+        let Some(src) = self.folder.as_mut() else { return };
+        (src.loading, src.cache) = (None, cache);
+        match r {
+            Ok((base, map)) => { self.doc.replace(base); self.doc.dirty = Dirty::default(); src.map = map; src.asked.clear(); self.error = None; self.stamp = Self::folder_stamp(&self.path); }
+            Err(e) => self.error = Some(format!("{}：{e}", crate::settings::label("无法读取文件夹")).into()),
+        }
+    }
+
+    /// What shows in place of the table: why it can't be read, or how far reading it is.
+    pub fn notice(&self) -> Option<SharedString> {
+        if let Some((done, of)) = self.folder.as_ref().and_then(|s| s.loading.as_ref()) {
+            let n = done.load(std::sync::atomic::Ordering::Relaxed).min(*of);
+            return Some(crate::localized_format!("正在读取文档 {}/{}…", "Reading documents {}/{}…", n, of).into());
+        }
+        self.error.clone()
+    }
+
+    /// The folder's files changed (the watch said so, `follow_folders`): read again what changed,
+    /// unless changes of ours are still to be written.
+    pub fn follow_folder(&mut self, cx: &mut Context<Self>) {
+        let Some(src) = self.folder.as_mut() else { return };
+        if src.loading.is_some() || !self.doc.dirty.is_clean() { return }
+        let now = Self::folder_stamp(&self.path);
+        if now == self.stamp { return }
+        let mut cache = std::mem::take(&mut src.cache);
+        let views = folder::views_json(&self.doc.base, src.map.table);
+        src.views = views.clone();
+        let r = folder::load_with(&self.path, &src.name, Some(&views), &mut cache, &Default::default());
+        self.took(r, cache);
+        cx.notify();
+    }
+
+    /// A page the library made for a new row (`folder::Change::Create`), as file `file` in the folder.
+    pub fn folder_created(&mut self, rec: RecId, file: &str, title: &str, cx: &mut Context<Self>) {
+        let Some(src) = self.folder.as_mut() else { return };
+        src.map.rows.insert(rec, folder::Row { file: file.to_string(), title: title.trim().to_string(), props: HashMap::new() });
+        // what was typed into the row since is written into the page next
+        let t = src.map.table;
+        self.doc.dirty.row(t, rec);
+        self.stamp = Self::folder_stamp(&self.path);
+        self.edit(cx, |_| {});
+    }
+
+    /// A deleted row put back by undo, its page back from the 回收站 as file `file`.
+    pub fn folder_restored(&mut self, rec: RecId, file: &str, title: &str) {
+        let Some(src) = self.folder.as_mut() else { return };
+        src.map.adopt(&self.doc.base, rec, file, title);
+        // asked about it before (made, put in the 回收站): it may be asked again
+        let tag = format!("rec: {rec},");
+        src.asked.retain(|k| *k != format!("+{rec}") && !k.contains(&tag));
+        self.stamp = Self::folder_stamp(&self.path);
+    }
+
+    /// A row's page renamed by the library: from file `from` to `to`.
+    pub fn folder_renamed(&mut self, from: &str, to: &str, title: &str) {
+        let Some(src) = self.folder.as_mut() else { return };
+        for r in src.map.rows.values_mut().filter(|r| r.file == from) { r.file = to.to_string(); r.title = title.trim().to_string(); }
+        self.stamp = Self::folder_stamp(&self.path);
+    }
+
+    /// The library is done with what it was asked (or the folder moved on): look at the folder's files as they are now.
+    pub fn folder_settled(&mut self) { self.stamp = Self::folder_stamp(&self.path); }
+
+    /// The page a row is (a 文件夹表's), to open.
+    pub fn folder_page(&self, rec: RecId) -> Option<PathBuf> {
+        let src = self.folder.as_ref()?;
+        src.map.rows.get(&rec).map(|r| self.path.join(&r.file))
+    }
+
+    #[cfg(any(not(target_family = "wasm"), feature = "web-library"))]
     fn read(&mut self) {
         match sqlite::load_marked(&self.path) {
             // what the file lacks (sort keys of a format 1 file, rows added elsewhere) is written now
@@ -87,28 +256,52 @@ impl BaseState {
             Err(e) => self.error = Some(format!("{}：{e}", crate::settings::label("无法读取数据库")).into()),
         }
     }
-    #[cfg(target_family = "wasm")]
+    #[cfg(all(target_family = "wasm", not(feature = "web-library")))]
     fn read(&mut self) { self.doc.replace(sample::demo(field::now())); }
 
     /// Write what changed, now.
-    #[cfg(not(target_family = "wasm"))]
+    #[cfg(any(not(target_family = "wasm"), feature = "web-library"))]
     pub fn write(&mut self) {
         self.save = None;
         if self.read_only || self.doc.dirty.is_clean() || self.path.as_os_str().is_empty() { self.doc.dirty = Dirty::default(); return; }
+        if let Some(src) = self.folder.as_mut() {
+            // each page's properties, line by line; what only the library can do went out as it was asked
+            for c in folder::plan(&src.map, &self.doc.base, &self.doc.dirty) {
+                if let folder::Change::Props { file, renames, sets } = c && let Err(e) = write_props(src.store.as_ref(), &file, &renames, &sets) { log::error!("属性写入失败 {}: {e:#}", file.display()); }
+            }
+            src.map.settle(&self.doc.base, &[], &[]);
+            self.doc.dirty = Dirty::default();
+            self.stamp = Self::folder_stamp(&self.path);
+            return;
+        }
         // never write a new file where one was: it moved or was deleted under us
-        if !self.path.exists() { log::error!("数据库文件不在原处，未写入 {}", self.path.display()); return; }
+        #[cfg(target_family = "wasm")]
+        let exists = self.path.fs_exists();
+        #[cfg(not(target_family = "wasm"))]
+        let exists = self.path.exists();
+        if !exists { log::error!("数据库文件不在原处，未写入 {}", self.path.display()); return; }
         match sqlite::save(&self.path, &self.doc.base, &self.doc.dirty) {
             Ok(()) => { self.doc.dirty = Dirty::default(); self.stamp = sqlite::stamp(&self.path); }
             Err(e) => log::error!("数据库保存失败 {}: {e}", self.path.display()),
         }
     }
-    #[cfg(target_family = "wasm")]
+    #[cfg(all(target_family = "wasm", not(feature = "web-library")))]
     pub fn write(&mut self) { self.save = None; self.doc.dirty = Dirty::default(); }
 
     /// Change the base; views redraw and the file is written shortly after.
     pub fn edit<R>(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut Doc) -> R) -> R {
         if self.read_only { let mut scratch = self.doc.clone(); return f(&mut scratch); }
         let r = f(&mut self.doc);
+        if let Some(src) = self.folder.as_mut() {
+            // new, renamed and deleted rows go to the library now (a page appears as its row does)
+            let ops: Vec<folder::Change> = folder::plan(&src.map, &self.doc.base, &self.doc.dirty).into_iter().filter(|c| {
+                let key = match c { folder::Change::Props { .. } => return false, folder::Change::Create { rec, .. } => format!("+{rec}"), c => format!("{c:?}") };
+                src.asked.insert(key)
+            }).collect();
+            if !ops.is_empty() { cx.emit(FolderEvent::Ops(ops)); }
+            let views = folder::views_json(&self.doc.base, src.map.table);
+            if views != src.views { src.views = views.clone(); cx.emit(FolderEvent::Views(views)); }
+        }
         if !self.doc.dirty.is_clean() && self.save.is_none() {
             self.save = Some(cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(Duration::from_millis(400)).await;
@@ -121,13 +314,14 @@ impl BaseState {
 
     /// Another program (or another copy of the app) wrote the file: read it
     /// again, unless we hold changes of our own.
-    #[cfg(not(target_family = "wasm"))]
+    #[cfg(any(not(target_family = "wasm"), feature = "web-library"))]
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
-        if self.path.as_os_str().is_empty() || !self.doc.dirty.is_clean() { return; }
+        // a folder follows the library's watch (`follow_folders`), not this look every couple of seconds
+        if self.path.as_os_str().is_empty() || !self.doc.dirty.is_clean() || self.folder.is_some() { return; }
         let now = sqlite::stamp(&self.path);
         if now.is_some() && now != self.stamp { self.read(); cx.notify(); }
     }
-    #[cfg(target_family = "wasm")]
+    #[cfg(all(target_family = "wasm", not(feature = "web-library")))]
     pub fn refresh(&mut self, _cx: &mut Context<Self>) {}
 
     /// The file moved (its page was renamed): later writes follow it.
@@ -140,15 +334,49 @@ impl BaseState {
     }
 }
 
+/// A page's properties changed as `folder::Change::Props` says: through the library when the page
+/// is one of its documents (the text before stays in 版本历史, an open editor takes the change in),
+/// else in the file itself.
+fn write_props(store: Option<&crate::shared_store::SharedStore>, file: &Path, renames: &[(String, String)], sets: &[(String, Option<fdl_core::props::Value>)]) -> anyhow::Result<()> {
+    let name = file.file_name().and_then(|n| n.to_str()).unwrap_or_default().to_string();
+    let id = store.and_then(|st| {
+        let key = st.folder_of_path(file)?;
+        let rel = file.strip_prefix(st.top_path(&key)?).ok()?.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/");
+        st.listed(|tops| tops.iter().filter(|r| r.0 == key).flat_map(|r| &r.1).find(|e| e.meta.rel == rel && e.meta.folder.is_none()).map(|e| e.id.clone()))
+    });
+    match (store, id) {
+        (Some(st), Some(id)) => { st.with(Some(&id), |s| s.rewrite_text(&id, |t| folder::edit_page(&name, t, renames, sets).ok().flatten()))?; }
+        _ => { folder::apply(file, renames, sets)?; }
+    }
+    Ok(())
+}
+
+/// The library's watch saw files change (`paths`; None: it can't say which): the 文件夹表 open on a
+/// folder they are in read their pages again. The paths they took are taken out of `paths`.
+pub fn follow_folders(cx: &mut App, paths: &mut Option<Vec<PathBuf>>) {
+    let open: Vec<Entity<BaseState>> = cx.default_global::<Hub>().0.values().filter_map(|w| w.upgrade()).collect();
+    for s in open {
+        let Some(dir) = s.read(cx).folder.as_ref().map(|_| s.read(cx).path.clone()) else { continue };
+        // the watch writes paths as the system resolves them (/private/var for /var)
+        let real = std::fs::canonicalize(&dir).unwrap_or_else(|_| dir.clone());
+        // a page in it, or the folder itself (the system may say only which folder)
+        let ours = |p: &PathBuf| *p == dir || *p == real || p.parent().is_some_and(|d| d == dir || d == real);
+        let hit = match paths.as_mut() { None => true, Some(v) => { let n = v.len(); v.retain(|p| !ours(p)); v.len() != n } };
+        if hit { s.update(cx, |s, cx| s.follow_folder(cx)); }
+    }
+}
+
 /// The file at `path` was replaced (a version restored): an open view reads it again.
 pub fn reload(path: &Path, cx: &mut App) {
     if let Some(s) = cx.default_global::<Hub>().0.get(path).and_then(|w| w.upgrade()) { s.update(cx, |s, cx| s.refresh(cx)); }
 }
 
 /// Write every open file's pending changes (the app is closing or saving all).
-pub fn flush_all(cx: &mut App) {
+pub fn flush_all(cx: &mut App) -> bool {
     let open: Vec<Entity<BaseState>> = cx.default_global::<Hub>().0.values().filter_map(|w| w.upgrade()).collect();
-    for s in open { s.update(cx, |s, _| s.write()); }
+    let mut saved = true;
+    for s in open { saved &= s.update(cx, |s, _| { s.write(); s.doc.dirty.is_clean() }); }
+    saved
 }
 
 pub enum TableEvent {
@@ -160,6 +388,8 @@ pub enum TableEvent {
     Shown,
     /// 笔记: open this note over the whole pane (整页打开).
     OpenNote(String),
+    /// 文件夹表: open this page (a row's).
+    OpenPage(PathBuf),
     /// 笔记: a note was made, trashed or restored; the library's lists are stale.
     LibraryChanged,
     /// 笔记: the note in the record panel was saved.
@@ -314,6 +544,8 @@ pub struct TableView {
     pub(crate) popup_from: Option<String>,
     /// The grid's scroll thumbs, down and across (`design::scroll::Thumb`).
     pub(crate) bar_thumbs: [Rc<crate::design::scroll::Thumb>; 2],
+    /// 文件夹表: a change to a column that rewrites pages, asked about (`pages_ask`).
+    pub(crate) pages_ask: Option<pages_ask::PagesAsk>,
     _refresh: Task<()>,
     _subs: Vec<Subscription>,
 }
@@ -337,7 +569,12 @@ impl TableView {
         let aux = field("", cx);
         let find_input = field("查找", cx);
         let mut subs = vec![
-            cx.observe(&state, |_, _, cx| cx.notify()),
+            cx.observe(&state, |v, s, cx| {
+                // a 文件夹表 read in the background: its table and view once they are in
+                let base = &s.read(cx).doc.base;
+                if base.table(v.table).is_none() && let Some(t) = base.tables.first() { v.table = t.id; v.view = t.views.first().map_or(0, |x| x.id); }
+                cx.notify()
+            }),
             cx.subscribe_in(&input, window, |v, _, ev: &TextFieldEvent, window, cx| match ev {
                 TextFieldEvent::Submit => { v.commit_edit(true, window, cx); v.step(1, 0, false, window, cx); }
                 TextFieldEvent::Tab => { v.commit_edit(true, window, cx); v.step(0, 1, false, window, cx); }
@@ -374,7 +611,7 @@ impl TableView {
             sel: None, rows_sel: HashSet::new(), col_sel: vec![], editing: None, input, aux, scroll: point(0., 0.),
             body: Rc::new(Cell::new(Bounds::default())), lanes: Cell::new((0., 0.)), drag: None, popup: None, dropdown: None, rename: None,
             expanded: None, record: Default::default(), notes: Default::default(), find: None, find_input,
-            grip_hover: None, slide: Default::default(), fit_lines: HashMap::new(), anchors: Default::default(), popup_corner: None, popup_from: None, bar_thumbs: Default::default(), _refresh: refresh, _subs: subs,
+            grip_hover: None, slide: Default::default(), fit_lines: HashMap::new(), anchors: Default::default(), popup_corner: None, popup_from: None, bar_thumbs: Default::default(), pages_ask: None, _refresh: refresh, _subs: subs,
         }
     }
 
@@ -484,7 +721,10 @@ impl TableView {
 
     /// The open popup's room to the window's edge, for its `Popover::fit` (`design::room`).
     pub(crate) fn popup_room(&self) -> f32 {
-        self.popup.as_ref().map_or(600., |(pos, _)| crate::design::room(*pos, self.popup_corner.unwrap_or(Anchor::TopLeft)))
+        self.popup.as_ref().map_or(600., |(pos, _)| match self.popup_corner {
+            Some(corner) => crate::design::room(*pos, corner),
+            None => crate::design::window_room(),
+        })
     }
 
     /// Records where the box it is laid over is, for a list it opens (`open_dropdown`).
@@ -605,7 +845,7 @@ impl TableView {
                 Rename::Field(f) => {
                     let tid = self.table;
                     let field = self.state.read(cx).doc.base.table(tid).and_then(|t| t.field(f)).cloned();
-                    if let Some(mut field) = field.filter(|x| x.name != name) { field.name = name; self.edit(cx, |d| d.change_field(tid, field)); }
+                    if let Some(mut field) = field.filter(|x| x.name != name) { field.name = name; self.edit_pages(crate::settings::tr("修改列名", "Rename column"), false, cx, move |d| { d.change_field(tid, field.clone()); }); }
                 }
             }
             cx.emit(TableEvent::Shown);
@@ -672,8 +912,8 @@ impl Render for TableView {
                     window.on_mouse_event(move |ev: &MouseUpEvent, phase, window, cx| if phase == DispatchPhase::Capture { let _ = b.update(cx, |v, cx| grid::mouse_up(v, ev, window, cx)); });
                 }).absolute().size_full())
             });
-        if let Some(e) = &st.error {
-            return root.items_center().justify_center().child(div().text_color(Theme::text_caption()).child(e.clone())).into_any_element();
+        if let Some(e) = st.notice() {
+            return root.items_center().justify_center().child(div().text_color(Theme::text_caption()).child(e)).into_any_element();
         }
         let base = &st.doc.base;
         let (Some(t), Some(v)) = (base.table(self.table), base.table(self.table).and_then(|t| t.view(self.view))) else {
@@ -692,7 +932,8 @@ impl Render for TableView {
         let body = div().flex_1().min_h_0().flex()
             .child(div().relative().flex_1().min_w_0().h_full().flex().flex_col().child(main).children(menus::find_bar(self, cx)).children(menus::selection_bar(self, t, cx)))
             .children(side)
-            .children(notes::ask(self, window, cx));
+            .children(notes::ask(self, window, cx))
+            .children(pages_ask::render(self, window, cx));
         // In a page, as 飞书 docx embeds a base: one quiet header line (the table's
         // name; its tools only while the pointer is over the table), no frame
         // around the block, and as tall as its rows. Full pane: the whole chrome.

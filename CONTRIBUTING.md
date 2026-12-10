@@ -19,9 +19,11 @@ The repository is a Cargo workspace: `crates/core` is the document engine (`fdl_
 ## Testing
 
 ```sh
-scripts/check.sh                                        # tests + clippy with zero warnings; run before committing
-cargo test --release -p fdl_core                        # the document engine only, without building GPUI
-FDL_FUZZ_SEEDS=2000 cargo test --release random_edits   # more random edits, for the editing core
+scripts/check.sh --dev                                  # clippy, while working
+scripts/check.sh                                        # clippy with zero warnings and tests for what changed; run before committing
+scripts/check.sh --full                                 # everything, release profile; before a release
+cargo test --profile quick -p fdl_core                  # the document engine only, without building GPUI
+FDL_FUZZ_SEEDS=2000 cargo test --profile quick -p fdl_core random_edits   # more random edits, for the editing core
 ```
 
 - The editing core has a random test: starting from a document with every block type, it makes random selections, typing, structural, style, table and undo edits, checks the model's invariants after each step, and saves and reloads every 25 steps.
@@ -43,7 +45,7 @@ CI runs the full checks (tests, packages and self-tests on macOS, Windows and Li
 
 ## Building release packages
 
-Before a release, `scripts/check.sh` must pass and a full CI run must be green on that commit: pushes to main run only the quick job, so start one with `gh workflow run ci.yml --ref main`. After packaging, verify the signatures, notarization (macOS) and the SHA-256 of the downloads. The Windows CI build does not replace installing, uninstalling and editing on a real machine.
+Before a release, `scripts/check.sh --full` must pass and a full CI run must be green on that commit: pushes to main run only the quick job, so start one with `gh workflow run ci.yml --ref main`. After packaging, verify the signatures, notarization (macOS) and the SHA-256 of the downloads. The Windows CI build does not replace installing, uninstalling and editing on a real machine.
 
 Packaging scripts build with `cargo build --profile dist` (Cargo.toml: fat LTO, no symbol table) into `target/dist`, about a third smaller than `--release`, which stays the quick everyday build. A full `dist` build takes about four minutes, and so does relinking after a change. Line tables go to a separate file that is kept but never published: `release.sh` writes `dSYM-quiet-md-<version>-macos-<arch>.zip`, `package-windows.ps1` writes `quiet-md-<version>-windows-x64.pdb`. A panic in the log carries `base … frames: …`; on macOS, resolve them with `atos -o <unzipped dSYM> -arch <arch> -l <base> <frames>`.
 

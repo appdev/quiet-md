@@ -1,7 +1,8 @@
 //! `quietmd://` links: how another program (the `quiet` CLI's `quiet open`) asks the
 //! app to show something. They only navigate: open a document (at one block) or a
-//! folder's page. Nothing in one writes, runs or reaches outside what is already
-//! open, and anything else in one (another action, an unknown or repeated
+//! folder's page, or offer a connection (a server, a QingYu device code) that the app
+//! asks about before using. Nothing in one writes, runs or reaches outside what is
+//! already open, and anything else in one (another action, an unknown or repeated
 //! parameter, a value that is not an id) is refused whole.
 
 use crate::block_ref;
@@ -19,6 +20,7 @@ pub enum Target {
     Folder { top: String, folder: Option<String> },
     /// 回收站 (every top-level folder's).
     Trash,
+    QingYuLink { code: String },
     /// Nothing more than the app itself (`quietmd://open`): it comes forward as it is. The
     /// website's 打开 Quiet after the desktop signs in.
     App,
@@ -61,6 +63,7 @@ impl Target {
                 if let Some(f) = folder { q.push(("folder", f)); }
             }
             Target::Trash => q.push(("view", "trash")),
+            Target::QingYuLink { code } => { q.push(("view", "qingyu-link")); q.push(("code", code)); }
             Target::App => return format!("{SCHEME}://open"),
         }
         format!("{SCHEME}://open?{}", q.iter().map(|(k, v)| format!("{k}={}", encode(v))).collect::<Vec<_>>().join("&"))
@@ -75,11 +78,11 @@ impl Target {
         let query = query.split_once('#').map_or(query, |(q, _)| q);
         if action.trim_end_matches('/') != "open" { return Err(format!("unknown action {:?}: links only open things", action.trim_end_matches('/'))); }
         if !rest.contains(['?', '#']) { return Ok(Target::App) }
-        let (mut top, mut doc, mut block, mut folder, mut view, mut comment) = (None, None, None, None, None, None);
+        let (mut top, mut doc, mut block, mut folder, mut view, mut comment, mut code) = (None, None, None, None, None, None, None);
         for pair in query.split('&').filter(|p| !p.is_empty()) {
             let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
             let v = decode(v).ok_or_else(|| format!("{k}: not a valid value"))?;
-            let slot = match k { "top" => &mut top, "doc" => &mut doc, "block" => &mut block, "folder" => &mut folder, "view" => &mut view, "comment" => &mut comment, _ => return Err(format!("unknown parameter {k:?}")) };
+            let slot = match k { "top" => &mut top, "doc" => &mut doc, "block" => &mut block, "folder" => &mut folder, "view" => &mut view, "comment" => &mut comment, "code" => &mut code, _ => return Err(format!("unknown parameter {k:?}")) };
             if slot.is_some() { return Err(format!("{k} given twice")); }
             *slot = Some(v);
         }
@@ -88,6 +91,14 @@ impl Target {
         }
         if let Some(b) = &block && block_ref::parse(b).is_none() { return Err(format!("block: {b:?} is not a block ref (#3.1~k7f2)")); }
         if comment.is_some() && doc.is_none() { return Err("comment needs doc".into()); }
+        let others = top.is_some() || doc.is_some() || block.is_some() || folder.is_some();
+        if view.as_deref() == Some("qingyu-link") {
+            if others { return Err("device link takes only a code".into()); }
+            let code = code.filter(|s| s.len() == 43 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b)))
+                .ok_or("invalid device code")?;
+            return Ok(Target::QingYuLink { code });
+        }
+        if code.is_some() { return Err("code needs view=qingyu-link".into()); }
         if let Some(v) = view {
             if v != "trash" { return Err(format!("view: {v:?} is not a page a link opens")); }
             if top.is_some() || doc.is_some() || block.is_some() || folder.is_some() { return Err("view=trash takes nothing else".into()); }
@@ -109,6 +120,7 @@ mod tests {
     #[test]
     fn links_round_trip() {
         for t in [
+            Target::QingYuLink { code: "a".repeat(43) },
             Target::Doc { top: Some("6f1c0d2e-1b7a-4c1e-9f0a-2d3c4b5a6978".into()), doc: "a1b2c3d4-0000-4000-8000-123456789abc".into(), block: Some("#3.1~k7f2".into()), comment: None },
             Target::Doc { top: None, doc: "local:abc".into(), block: None, comment: None },
             Target::Doc { top: None, doc: "d".into(), block: None, comment: Some("c0a1b2c3d4e5f".into()) },

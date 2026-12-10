@@ -115,7 +115,7 @@ fn report_page(r: &Report) -> Document {
     let mut blocks = vec![Block::text(&crate::localized_count!(r.docs, "从思源笔记导入了 {} 篇文档。", "Imported {} document from SiYuan.", "Imported {} documents from SiYuan.", r.docs))];
     if !r.degraded.is_empty() {
         blocks.push(h2(tr("换成相近格式的内容", "Content in the nearest form")));
-        blocks.push(Block::text(tr("这些内容 Quiet 没有对应的格式，换成了最接近的写法，文字都还在。", "Quiet has no form for these, so they use the nearest one; their text is all there.")));
+        blocks.push(Block::text(tr("这些内容轻羽没有对应的格式，换成了最接近的写法，文字都还在。", "QingYu has no form for these, so they use the nearest one; their text is all there.")));
         for (k, n) in &r.degraded { blocks.push(bullet(RichText::plain(crate::localized_format!("{}：{} 处", "{}: {}", degraded_name(k), n)))); }
     }
     let refs = |list: &[siyuan::Ref], out: &mut Vec<Block>| for x in list {
@@ -126,7 +126,7 @@ fn report_page(r: &Report) -> Document {
     };
     if !r.block_refs.is_empty() {
         blocks.push(h2(tr("改为链接到标题或文档的块引用", "Block references now linking to a heading or document")));
-        blocks.push(Block::text(tr("这些引用指向文档里的某一块。Quiet 只能链接到文档或标题，所以改为链接到块上方最近的标题，没有标题时链接到块所在的文档，引用的文字不变；同一文档里又没有标题可链的保留为文字。", "These referenced one block in a document. Quiet links to documents and headings only, so they link to the nearest heading above the block, or to its document when there is none, and keep their text; those within the same document with no heading to link to stay text.")));
+        blocks.push(Block::text(tr("这些引用指向文档里的某一块。轻羽只能链接到文档或标题，所以改为链接到块上方最近的标题，没有标题时链接到块所在的文档，引用的文字不变；同一文档里又没有标题可链的保留为文字。", "These referenced one block in a document. QingYu links to documents and headings only, so they link to the nearest heading above the block, or to its document when there is none, and keep their text; those within the same document with no heading to link to stay text.")));
         refs(&r.block_refs, &mut blocks);
     }
     if !r.broken_refs.is_empty() {
@@ -163,7 +163,7 @@ fn report_page(r: &Report) -> Document {
     }
     if r.flashcards > 0 {
         blocks.push(h2(tr("闪卡", "Flashcards")));
-        blocks.push(Block::text(&crate::localized_count!(r.flashcards, "{} 个块在思源里是闪卡。内容照常导入了，卡包和复习记录没有导入，Quiet 没有闪卡。", "{} block was a flashcard in SiYuan. Its content is here; its deck and reviews were not imported, as Quiet has no flashcards.", "{} blocks were flashcards in SiYuan. Their content is here; their decks and reviews were not imported, as Quiet has no flashcards.", r.flashcards)));
+        blocks.push(Block::text(&crate::localized_count!(r.flashcards, "{} 个块在思源里是闪卡。内容照常导入了，卡包和复习记录没有导入，轻羽没有闪卡。", "{} block was a flashcard in SiYuan. Its content is here; its deck and reviews were not imported, as QingYu has no flashcards.", "{} blocks were flashcards in SiYuan. Their content is here; their decks and reviews were not imported, as QingYu has no flashcards.", r.flashcards)));
     }
     if r.attributes > 0 {
         blocks.push(h2(tr("属性", "Attributes")));

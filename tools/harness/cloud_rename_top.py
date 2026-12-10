@@ -30,7 +30,7 @@ API = os.environ.get("QUIET_CLOUD_API", "https://staging.api.quiet.md")
 work = Path(tempfile.mkdtemp(prefix="quiet-cloud-rename-"))
 PREFS = json.dumps({"appearance": "light", "english": True, "language": "en", "seen_version": "9.9.9", "auto_update": False, "quick_hotkey": False})
 app = os.environ.get("FDL_BIN") or str(repo / "target" / "release" / "quiet_md")
-cli = str(Path(app).with_name("quiet"))
+cli = str(Path(app).with_name("qingyu"))
 email = f"rename-{uuid.uuid4().hex[:10]}@test.quiet.md"
 
 lib = work / "lib" / "Notes"

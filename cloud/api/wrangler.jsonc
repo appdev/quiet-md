@@ -1,13 +1,5 @@
-// Worker "api": api.quiet.md (staging: staging.api.quiet.md). Three
-// environments; dev runs only on this machine (`npm run dev`). The ids of
-// the staging and prod D1 databases are filled in when they are created
-// (with the maintainer's OK, docs/design/cloud-sync.md §15 Day 0).
-// The hourly Cron hands due work (libraries past their 30 days, accounts
-// being deleted, expired exports, missed collections) to the accounts'
-// Durable Objects; the free plan allows five Cron Triggers per account.
-// EMAIL (Cloudflare Email Service, quiet.md onboarded for sending) sends sign-in
-// codes (src/email.ts); their HMAC key is the secret EMAIL_CODE_SECRET
-// (`wrangler secret put EMAIL_CODE_SECRET -c api/wrangler.jsonc --env <env>`).
+// Retired sync API. Keep the Durable Object migration history so deploying the 410
+// response does not delete existing storage.
 {
   "$schema": "../node_modules/wrangler/config-schema.json",
   "name": "quiet-api",
@@ -19,33 +11,19 @@
   "env": {
     "dev": {
       "name": "quiet-api-dev",
-      "vars": { "ENVIRONMENT": "dev", "EMAIL_FROM": "no-reply@quiet.md", "DEV_AUTH": "1", "SIGNUP": "open", "APPLE_CLIENT_IDS": "com.s1dashu.quietmd,com.s1dashu.quietmd.web", "GOOGLE_DESKTOP_CLIENT_ID": "314653000605-sa5f21o0eo34oc9js7s5qv3qeotsgqf3.apps.googleusercontent.com", "GOOGLE_CLIENT_IDS": "314653000605-98hl6bdas5pa6t4ad6molvkcujpq9set.apps.googleusercontent.com,314653000605-sa5f21o0eo34oc9js7s5qv3qeotsgqf3.apps.googleusercontent.com,314653000605-4ijodbfel0tjmga3ah1j404aakcdbnff.apps.googleusercontent.com", "PUBLIC_API": "http://localhost:8787", "PUBLIC_WEB": "http://localhost:8788" },
-      "triggers": { "crons": ["23 * * * *"] },
-      "d1_databases": [{ "binding": "DB", "database_name": "quiet-accounts", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "../migrations" }],
-      "r2_buckets": [{ "binding": "OBJECTS", "bucket_name": "quiet-objects-dev" }],
-      "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["no-reply@quiet.md"] }],
+      "triggers": { "crons": [] },
       "durable_objects": { "bindings": [{ "name": "LIBRARY", "class_name": "Library" }, { "name": "ACCOUNT", "class_name": "Account" }, { "name": "LIMITER", "class_name": "Limiter" }] }
     },
     "staging": {
       "name": "quiet-api-staging",
       "routes": [{ "pattern": "staging.api.quiet.md", "custom_domain": true }],
-      "vars": { "ENVIRONMENT": "staging", "EMAIL_FROM": "no-reply@quiet.md", "APPLE_CLIENT_IDS": "com.s1dashu.quietmd,com.s1dashu.quietmd.web", "GOOGLE_DESKTOP_CLIENT_ID": "314653000605-sa5f21o0eo34oc9js7s5qv3qeotsgqf3.apps.googleusercontent.com", "GOOGLE_CLIENT_IDS": "314653000605-98hl6bdas5pa6t4ad6molvkcujpq9set.apps.googleusercontent.com,314653000605-sa5f21o0eo34oc9js7s5qv3qeotsgqf3.apps.googleusercontent.com,314653000605-4ijodbfel0tjmga3ah1j404aakcdbnff.apps.googleusercontent.com", "PUBLIC_API": "https://staging.api.quiet.md", "PUBLIC_WEB": "https://staging.app.quiet.md" },
-      // No Cron in staging: Workers Free allows five per account and prod's purge needs one, so staging
-      // doesn't run due work (purges, exports, retention) on its own. On Workers Paid give it back "23 * * * *".
       "triggers": { "crons": [] },
-      "d1_databases": [{ "binding": "DB", "database_name": "quiet-accounts-staging", "database_id": "d2b4fd88-b427-4672-b2f3-28a1a4522592", "migrations_dir": "../migrations" }],
-      "r2_buckets": [{ "binding": "OBJECTS", "bucket_name": "quiet-objects-staging" }],
-      "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["no-reply@quiet.md"] }],
       "durable_objects": { "bindings": [{ "name": "LIBRARY", "class_name": "Library" }, { "name": "ACCOUNT", "class_name": "Account" }, { "name": "LIMITER", "class_name": "Limiter" }] }
     },
     "prod": {
       "name": "quiet-api",
       "routes": [{ "pattern": "api.quiet.md", "custom_domain": true }],
-      "vars": { "ENVIRONMENT": "prod", "EMAIL_FROM": "no-reply@quiet.md", "SIGNUP": "open", "APPLE_CLIENT_IDS": "com.s1dashu.quietmd,com.s1dashu.quietmd.web", "GOOGLE_DESKTOP_CLIENT_ID": "314653000605-sa5f21o0eo34oc9js7s5qv3qeotsgqf3.apps.googleusercontent.com", "GOOGLE_CLIENT_IDS": "314653000605-98hl6bdas5pa6t4ad6molvkcujpq9set.apps.googleusercontent.com,314653000605-sa5f21o0eo34oc9js7s5qv3qeotsgqf3.apps.googleusercontent.com,314653000605-4ijodbfel0tjmga3ah1j404aakcdbnff.apps.googleusercontent.com", "PUBLIC_API": "https://api.quiet.md", "PUBLIC_WEB": "https://app.quiet.md" },
-      "triggers": { "crons": ["23 * * * *"] },
-      "d1_databases": [{ "binding": "DB", "database_name": "quiet-accounts", "database_id": "2938eafe-1a50-4443-ad9a-808a9e66668c", "migrations_dir": "../migrations" }],
-      "r2_buckets": [{ "binding": "OBJECTS", "bucket_name": "quiet-objects" }],
-      "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["no-reply@quiet.md"] }],
+      "triggers": { "crons": [] },
       "durable_objects": { "bindings": [{ "name": "LIBRARY", "class_name": "Library" }, { "name": "ACCOUNT", "class_name": "Account" }, { "name": "LIMITER", "class_name": "Limiter" }] }
     }
   }

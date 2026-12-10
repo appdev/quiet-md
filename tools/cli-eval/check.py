@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """What an agent left in evaluation libraries after tasks.md:
-python3 tools/cli-eval/check.py <library>…  (QUIET_BIN: the quiet to read them with)"""
+python3 tools/cli-eval/check.py <library>…  (QUIET_BIN: the qingyu to read them with)"""
 import json, os, subprocess, sys
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-Q = os.environ.get("QUIET_BIN", os.path.join(ROOT, "target", "release", "quiet"))
+Q = os.environ.get("QUIET_BIN", os.path.join(ROOT, "target", "release", "qingyu"))
 
 def q(lib, *args):
     r = subprocess.run([Q, "--json", *args], capture_output=True, text=True, env={**os.environ, "QUIET_MD_HOME": lib})

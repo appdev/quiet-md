@@ -1,0 +1,13 @@
+[Unit]
+Description=Collect QingYu's public GitHub release statistics
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+DynamicUser=yes
+ExecStart=/usr/bin/python3 /opt/qingyu-distribution/collect-distribution.py --source github --send
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict

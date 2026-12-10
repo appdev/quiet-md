@@ -58,6 +58,10 @@ impl FolderCards {
         self.bounds.borrow_mut().clear();
         self.slots.borrow_mut().clear();
     }
+
+    pub(crate) fn card_bounds(&self, id: &str) -> Option<Bounds<Pixels>> {
+        self.bounds.borrow().get(id).copied()
+    }
 }
 
 /// Each folder's children (indices into the entries, in their order), and

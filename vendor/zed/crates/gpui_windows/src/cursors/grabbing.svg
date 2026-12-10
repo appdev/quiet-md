@@ -1,0 +1,19 @@
+<!-- Project artwork (Quiet): the closed hand pointer (CSS `grabbing`) for Windows, which has no system one. A black outline under white fill; 32 units, hotspot 16,16. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <g fill="none" stroke="#000" stroke-width="2.6" stroke-linejoin="round">
+    <rect x="8.5" y="11" width="15" height="14" rx="5"/>
+    <rect x="9" y="8.5" width="3.6" height="6" rx="1.8"/>
+    <rect x="12.6" y="8" width="3.6" height="6.5" rx="1.8"/>
+    <rect x="16.2" y="8" width="3.6" height="6.5" rx="1.8"/>
+    <rect x="19.8" y="9" width="3.4" height="6" rx="1.7"/>
+    <rect x="8.2" y="15" width="3.6" height="8" rx="1.8" transform="rotate(-30 10 23)"/>
+  </g>
+  <g fill="#fff" stroke="#000" stroke-width="1.1">
+    <rect x="9" y="8.5" width="3.6" height="6" rx="1.8"/>
+    <rect x="12.6" y="8" width="3.6" height="6.5" rx="1.8"/>
+    <rect x="16.2" y="8" width="3.6" height="6.5" rx="1.8"/>
+    <rect x="19.8" y="9" width="3.4" height="6" rx="1.7"/>
+    <rect x="8.2" y="15" width="3.6" height="8" rx="1.8" transform="rotate(-30 10 23)"/>
+  </g>
+  <rect x="8.5" y="12.2" width="15" height="12.8" rx="5" fill="#fff"/>
+</svg>

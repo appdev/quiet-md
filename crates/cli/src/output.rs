@@ -46,7 +46,7 @@ pub fn text(op: &str, v: &Value) -> String {
             for r in res {
                 o += &format!("\n{}  rev {}\n", s(r, "path"), s(r, "rev"));
                 for h in list(r, "hits") { o += &format!("  {:<12} {:<8} {}\n", s(h, "ref"), s(h, "kind"), s(h, "text")); }
-                if let Some(n) = r.get("more_hits") { o += &format!("  … {n} more blocks match (quiet blocks DOC --grep WORD)\n"); }
+                if let Some(n) = r.get("more_hits") { o += &format!("  … {n} more blocks match (qingyu blocks DOC --grep WORD)\n"); }
             }
         }
         "outline" | "load" | "open" => {
@@ -61,7 +61,7 @@ pub fn text(op: &str, v: &Value) -> String {
         "read" => {
             o += &s(v, "text");
             if !o.ends_with('\n') { o.push('\n'); }
-            if v.get("truncated").is_some() { o += "…[truncated: read a section with DOC#REF --section (refs from `quiet outline`), or pass --max-chars N (0: all)]\n"; }
+            if v.get("truncated").is_some() { o += "…[truncated: read a section with DOC#REF --section (refs from `qingyu outline`), or pass --max-chars N (0: all)]\n"; }
         }
         "links" => {
             o += &format!("{}\nout:\n", s(v, "path"));
@@ -208,6 +208,12 @@ pub fn text(op: &str, v: &Value) -> String {
             o += &format!("{}\n  icon {}\n  cover {}\n  width {}\n  reading {}\n  references {}\n  outline {}\n  info row {}\n", s(v, "path"),
                 if v["icon"].is_string() { s(v, "icon") } else { "none".into() }, if v["cover"].is_object() { s(&v["cover"], "src") } else { "none".into() },
                 s(v, "width"), onoff(&v["reading"]), onoff(&v["refs"]), onoff(&v["outline"]), if v["info_row"].is_string() { s(v, "info_row") } else { v["info_row"].as_array().map(|l| l.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(",")).unwrap_or_default() });
+            let ps: Vec<&Value> = list(v, "properties").collect();
+            if !ps.is_empty() { o += "  properties\n"; }
+            for p in ps {
+                let val = match &p["value"] { Value::Array(l) => l.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", "), Value::Bool(b) => b.to_string(), Value::String(t) => t.replace('\n', " ⏎ "), x => x.to_string() };
+                o += &format!("    {} ({}): {}\n", s(p, "name"), s(p, "type"), val);
+            }
         }
         "insert" => o += &format!("inserted {}\n", refs(&v["inserted"])),
         "replace" => o += &format!("replaced {} block(s) with {}\n", s(v, "replaced"), refs(&v["inserted"])),
@@ -261,7 +267,7 @@ pub fn report(r: &Value, dry: bool) -> String {
     o
 }
 
-/// `quiet git` / `log` / `revert` for people.
+/// `qingyu git` / `log` / `revert` for people.
 pub fn git(cmd: &str, v: &Value) -> String {
     let mut o = String::new();
     match cmd {

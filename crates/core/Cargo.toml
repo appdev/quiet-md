@@ -9,7 +9,11 @@ license = "MIT"
 readme = "../../README.md"
 authors = ["s1dashu"]
 
+[features]
+web-library = ["dep:rusqlite", "dep:sqlite-wasm-rs"]
+
 [dependencies]
+fdl_document = { path = "../document" }
 anyhow = "1.0.104"
 base64 = "0.22"
 dirs = "7.0.0"
@@ -21,6 +25,8 @@ unicode-normalization = "0.1.26"
 unicode-segmentation = "1.13.3"
 unicode-width = "0.2.2"
 uuid = { version = "1.28.0", features = ["v4"] }
+# The QR code shown for QingYu device linking.
+qrcode = { version = "0.15.0", default-features = false }
 rustc-hash = "2.1"
 web-time = { version = "1", features = ["serde"] }
 html5ever = "0.27"
@@ -44,6 +50,8 @@ keyring-core = "=1.1.0"
 [target.'cfg(target_os = "ios")'.dependencies]
 keyring-core = "=1.1.0"
 apple-native-keyring-store = { version = "=1.0.3", features = ["protected"] }
+# Custom S3 uses direct HTTP with redirects disabled, including for LAN endpoints.
+ureq = { version = "=3.5.2", default-features = false, features = ["rustls"] }
 # The live feed's TLS (tungstenite's rustls) picks its crypto from the features: ureq brings ring elsewhere.
 rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std", "logging", "tls12"] }
 # The 数据表 file (`table::sqlite`); bundled, so the three platforms carry the same SQLite.
@@ -54,12 +62,19 @@ gix = { version = "0.91", default-features = false, features = ["sha1", "revisio
 rusqlite = { version = "0.43", features = ["bundled"] }
 tungstenite = { version = "=0.29.0", default-features = false, features = ["handshake", "rustls-tls-webpki-roots"] }
 sha2 = "0.10.9"
+ring = "0.17"
+flate2 = "1"
+md-5 = "0.10"
+url = "2"
+chrono = { version = "0.4", default-features = false, features = ["std"] }
 
 # file_ids: a file's NTFS index (GetFileInformationByHandle), what an inode is elsewhere.
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
 
 [target.'cfg(target_family = "wasm")'.dependencies]
+rusqlite = { version = "0.43", optional = true, features = ["serialize"] }
+sqlite-wasm-rs = { version = "0.6.3", optional = true, features = ["wasm-bindgen"] }
 uuid = { version = "1.28.0", features = ["v4", "js"] }
 js-sys = "0.3"
 

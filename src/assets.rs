@@ -16,7 +16,7 @@ static LATE: std::sync::OnceLock<Vec<(&'static str, &'static [u8])>> = std::sync
 fn late() -> &'static [(&'static str, &'static [u8])] { LATE.get().map(Vec::as_slice).unwrap_or(&[]) }
 
 /// Takes `assets-late.bin`; false if it is malformed or already here. The guides in it
-/// (`guides/`, `guides-zh/`) go to core's `guides`.
+/// go to core's `guides`.
 #[cfg(target_family = "wasm")]
 pub fn set_late(bundle: Vec<u8>) -> bool {
     let bytes: &'static [u8] = Box::leak(bundle.into_boxed_slice());
@@ -32,9 +32,10 @@ pub fn set_late(bundle: Vec<u8>) -> bool {
         out.push((name, b));
     }
     let take = |prefix: &str| out.iter().filter_map(|(n, b)| Some((n.strip_prefix(prefix)?, *b))).collect::<Vec<_>>();
-    let (en, zh) = (take("guides/"), take("guides-zh/"));
-    if !en.is_empty() { fdl_core::guides::set_late(en, zh) }
-    out.retain(|(n, _)| !n.starts_with("guides/") && !n.starts_with("guides-zh/"));
+    let prefixes = ["guides/", "guides-zh/", "guides-zh-tw/"];
+    let guides = prefixes.map(take);
+    if !guides[0].is_empty() { fdl_core::guides::set_late(guides) }
+    out.retain(|(n, _)| !prefixes.iter().any(|&p| n.starts_with(p)));
     LATE.set(out).is_ok()
 }
 

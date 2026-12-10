@@ -1,15 +1,22 @@
-//! The web build (wasm32), two ways. The site's live demo: a sample library
-//! is fetched as one bundle and kept in memory (`fdl_core::vfs`), so edits
-//! last until the page reloads. The web client (app.quiet.md, the page
-//! sets `QUIET_CLOUD`): the account's cloud libraries, synced by a worker and
-//! kept in the browser (`crate::cloud::web`). The browser has no system fonts:
-//! the UI font and the monospace font are fetched too, and CJK text falls
-//! back to the browser's canvas text (gpui_web).
+//! The web demo keeps edits in memory. Self-hosted libraries use their server.
+//! Fonts are fetched and CJK text falls back to the browser's canvas text.
 
 use crate::*;
 use std::borrow::Cow;
 use wasm_bindgen::JsCast;
 use wasm_bindgen_futures::JsFuture;
+
+#[cfg(feature = "web-library")]
+mod selfhost;
+#[cfg(feature = "web-library")]
+pub(crate) use selfhost::show_library_update;
+
+pub(crate) fn server_library() -> bool {
+    #[cfg(feature = "web-library")]
+    return selfhost::enabled();
+    #[cfg(not(feature = "web-library"))]
+    false
+}
 
 /// Fonts next to the page, in `fonts/`: what the first screen draws with
 /// (web/index.html and web/cloud.html preload these, alongside the wasm)…
@@ -127,41 +134,11 @@ pub fn drawn() {
     let f = wasm_bindgen::closure::Closure::once_into_js(skeleton_off);
     let _ = w.set_timeout_with_callback(f.unchecked_ref());
 }
-/// Pictures for the next visit (web/boot.js `picture`): the sidebar's, from what the sidebar showed at
-/// the last picture and what it shows now (`Workspace::note_snap`, every frame) with since when; and the
-/// whole window's, every few seconds at rest (boot.js skips one that looks as the last did).
-struct Snap { taken: u64, taken_at: f64, full_at: f64, sig: u64, since: f64, rest: bool, side: f32, foot: f32 }
-thread_local! { static SNAP: std::cell::RefCell<Snap> = const { std::cell::RefCell::new(Snap { taken: 0, taken_at: f64::MIN, full_at: f64::MIN, sig: 0, since: 0., rest: false, side: 0., foot: 0. }) }; }
-fn now_ms() -> f64 { web_sys::window().and_then(|w| w.performance()).map_or(0., |p| p.now()) }
-pub fn note_snap(sig: u64, rest: bool, side: f32, foot: f32) {
-    SNAP.with(|s| { let mut s = s.borrow_mut(); if s.sig != sig || !rest { s.since = now_ms() } s.sig = sig; s.rest = rest; s.side = side; s.foot = foot; });
-}
-/// The sidebar a second after it last changed and while it is at rest, or a minute after its last
-/// picture; the whole window every 3 s at rest: the next frame is taken (boot.js reads the canvas in
-/// the frame's own task, the only time it holds the picture).
-fn snap_tick(cx: &mut App) {
-    let t = now_ms();
-    let want = SNAP.with(|s| { let mut s = s.borrow_mut();
-        // not in the first seconds: the account's picture comes from Google after the first frames
-        let ok = t > 3000. && s.rest && t - s.since > 1000.;
-        let side = ok && (s.sig != s.taken || t - s.taken_at > 60_000.);
-        let full = ok && t - s.full_at > 3000.;
-        if side { s.taken = s.sig; s.taken_at = t; }
-        if full { s.full_at = t; }
-        (side || full).then(|| (s.side, s.foot, side, full)) });
-    let Some((side, foot, side_too, full)) = want else { return };
-    let Some(w) = web_sys::window() else { return };
-    let o = js_sys::Object::new();
-    let _ = js_sys::Reflect::set(&o, &"side".into(), &side.into());
-    let _ = js_sys::Reflect::set(&o, &"foot".into(), &foot.into());
-    let _ = js_sys::Reflect::set(&o, &"dark".into(), &theme::dark().into());
-    let _ = js_sys::Reflect::set(&o, &"side_too".into(), &side_too.into());
-    let _ = js_sys::Reflect::set(&o, &"full".into(), &full.into());
-    let _ = js_sys::Reflect::set(&w, &"quietSnapWanted".into(), &o);
-    cx.refresh_windows();
-}
 /// Set when a lazy fetch settled: the windows redraw the picture, or its missing state.
 static ARRIVED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+#[cfg(feature = "web-library")]
+fn now_ms() -> f64 { web_sys::window().and_then(|w| w.performance()).map_or(0., |p| p.now()) }
 
 fn status(text: &str) {
     if let Some(el) = web_sys::window().and_then(|w| w.document()).and_then(|d| d.get_element_by_id("status")) { el.set_text_content(Some(text)); }
@@ -181,8 +158,8 @@ fn skeleton_off() {
 
 pub fn main() {
     gpui_platform::web_init();
-    // The web client's page has its skeleton (web/boot.js) and says nothing over it.
-    if crate::cloud::web_client() { return cloud_main() }
+    #[cfg(feature = "web-library")]
+    if server_library() { return selfhost::start() }
     status("Loading…");
     wasm_bindgen_futures::spawn_local(async {
         let root = store::Store::active_dir();
@@ -193,34 +170,6 @@ pub fn main() {
             Err(e) => { status(&e); log::error!("{e}"); return }
         }
         register_lazy(&root, url.trim_end_matches(".qmdb"));
-        let fonts: Vec<Cow<'static, [u8]>> = fonts.into_iter().flatten().map(Cow::Owned).collect();
-        status("");
-        run(fonts);
-    });
-}
-
-/// The web client: the worker brings the libraries (from this browser's copy, or the
-/// cloud), then the app opens on them; the editor's writes are noted from then on.
-fn cloud_main() {
-    // 偏好设置 and the window as this browser last had them, before anything reads them.
-    crate::web_state::restore();
-    wasm_bindgen_futures::spawn_local(async {
-        // Under way meanwhile: a first visit opens on the guides, which are in it.
-        let late = late_assets();
-        wasm_bindgen_futures::spawn_local({ let late = late.clone(); async move { let _ = late.await; } });
-        let (booted, fonts) = futures::join!(crate::cloud::web::boot(), futures::future::join_all(FONTS.iter().map(|f| fetch_font(f))));
-        let (empty, signed_in) = match booted {
-            Ok(b) => (b.folders == 0, b.signed_in),
-            Err(e) => { skeleton_off(); status(&e); log::error!("{e}"); return }
-        };
-        fdl_core::vfs::journal(true);
-        crate::cloud::web::editing();
-        // Nothing here yet and signed out: the guides, as a folder of this browser, so the app
-        // opens on something to read and try (signed in, the account's folders are the start).
-        if !signed_in && (empty || crate::cloud::web::guides_partial()) {
-            if let Err(e) = late.await { log::warn!("{e}") }
-            if let Err(e) = crate::cloud::web::seed_guides(settings::prefs().lang() == settings::Lang::Zh) { log::warn!("guides: {e}") }
-        }
         let fonts: Vec<Cow<'static, [u8]>> = fonts.into_iter().flatten().map(Cow::Owned).collect();
         status("");
         run(fonts);
@@ -323,7 +272,6 @@ pub fn show_file(path: &std::path::Path, save: Option<&str>) {
         let bytes = match now {
             Some(b) => Ok(b),
             None => match fdl_core::vfs::lazy_url(&path) {
-                Some(url) if crate::cloud::web_client() => crate::cloud::web::read_kept(&url).await,
                 Some(url) => fetch(&url).await,
                 None => Err(format!("{}: not here", path.display())),
             },
@@ -398,13 +346,16 @@ fn run(fonts: Vec<Cow<'static, [u8]>>) {
         add_fonts(fonts, cx);
         cx.set_http_client(http);
         init_app(cx);
-        start(true, false, fdl_core::top_folders::TopFolders::load, local_files::Incoming::default(), cx);
+        start(true, false, || (fdl_core::top_folders::TopFolders::load(), None), local_files::Incoming::default(), cx);
+        #[cfg(feature = "web-library")]
+        if server_library() { selfhost::install(cx); }
         cx.spawn(async |cx| loop {
             cx.background_executor().timer(std::time::Duration::from_millis(150)).await;
             if DRAWN.load(std::sync::atomic::Ordering::Relaxed) { skeleton_off() }
             if ARRIVED.swap(false, std::sync::atomic::Ordering::Relaxed) { cx.update(|cx| cx.refresh_windows()) }
             save_tick();
-            if crate::cloud::web_client() { cx.update(crate::cloud::web::pump); cx.update(snap_tick); cx.update(crate::web_state::tick); }
+            #[cfg(feature = "web-library")]
+            if server_library() { cx.update(selfhost::tick); }
         }).detach();
         // italics and the rest of the monospace family: after the first frame
         cx.spawn(async |cx| {

@@ -49,6 +49,7 @@ struct RowCache {
     rows: Rc<Vec<Row>>,
     by_id: Rc<Vec<usize>>,
     parents: HashSet<String>,
+    doc_counts: FxHashMap<String, usize>,
 }
 
 /// A row whose middle a drop goes into: a plain folder. A document, one with child pages (#357)
@@ -237,6 +238,7 @@ impl SidebarDrag {
     /// The folder icon's scale (rests at 1, bounces when kicked).
     pub(crate) fn pop(&self, id: &str) -> f32 { self.fx.get(id).map_or(1., |f| f.pop.p.max(0.5)) }
     pub(crate) fn has_children(&self, id: &str) -> bool { self.rows.borrow().parents.contains(id) }
+    pub(crate) fn doc_count(&self, id: &str) -> usize { self.rows.borrow().doc_counts.get(id).copied().unwrap_or(0) }
     /// How far the rename field on `id` has faded in (0–1).
     pub(crate) fn rename_in(&self, id: &str) -> f32 { self.rename_fx.as_ref().filter(|(r, _)| r == id).map_or(1., |(_, f)| f.unit()) }
     pub(crate) fn kick(&mut self, id: &str, v: f32) { if let Some(f) = self.fx.get_mut(id) { f.pop.v += v; self.settled = None; } }
@@ -290,14 +292,16 @@ impl Workspace {
         let overrides = self.folder_page.overrides().clone();
         let mut c = self.folder_drag.rows.borrow_mut();
         if c.key != key || c.order != Some(order) || !Rc::ptr_eq(&c.overrides, &overrides) || c.expanded != self.expanded {
-            c.rows = crate::tree::Tree::with_overrides(&self.entries, Some(order), Some(&overrides)).rows(|id| self.expanded.contains(id)).into_iter()
+            let tree = crate::tree::Tree::with_overrides(&self.entries, Some(order), Some(&overrides));
+            let doc_counts = tree.doc_counts();
+            c.rows = tree.rows(|id| self.expanded.contains(id)).into_iter()
                 .map(|(e, depth)| Row { entry: Rc::new(crate::tree::face(e)), depth }).collect::<Vec<_>>().into();
             // A folder's 正文 is its own row, not something inside it.
             let notes: HashSet<&str> = self.entries.iter().filter_map(|e| e.note.as_deref()).collect();
             let parents = self.entries.iter().filter(|e| !notes.contains(e.id.as_str())).filter_map(|e| e.meta.parent.clone()).collect();
             let mut by_id: Vec<usize> = (0..c.rows.len()).collect();
             by_id.sort_by(|&a, &b| c.rows[a].entry.id.cmp(&c.rows[b].entry.id));
-            *c = RowCache { by_id: by_id.into(), key, order: Some(order), overrides, expanded: self.expanded.clone(), rows: std::mem::take(&mut c.rows), parents };
+            *c = RowCache { by_id: by_id.into(), key, order: Some(order), overrides, expanded: self.expanded.clone(), rows: std::mem::take(&mut c.rows), parents, doc_counts };
         }
         let Some(drag) = self.folder_drag.active.as_ref().filter(|d| d.started) else { return c.rows.clone() };
         Rc::new(c.rows.iter().filter(|r| !drag.excluded.contains(&r.entry.id)).cloned().collect())
@@ -979,10 +983,9 @@ impl Workspace {
         container.into_any_element()
     }
 
-    /// A click on a row. A folder's row folds or unfolds it in one click, as Obsidian's do, and
-    /// opens its page if another is shown (#470: a folder left open over the page you came from
-    /// used to take a click to open it and another to fold it); its chevron only folds and
-    /// unfolds it, and ⌥ on the chevron does the same to every folder inside.
+    /// A click on a row. A folder's name opens its page and leaves it folded or unfolded as it was
+    /// (#623); its chevron only folds and unfolds it, and ⌥ on the chevron does the same to every
+    /// folder inside. Enter and Space click the row's name; ← and → fold (`tree_keys`).
     pub(crate) fn sidebar_click(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         let on_icon = std::mem::take(&mut self.folder_drag.icon_press) && self.folder_drag.has_children(id);
         let all = std::mem::take(&mut self.folder_drag.icon_alt);
@@ -996,18 +999,30 @@ impl Workspace {
             return;
         }
         if self.entries.iter().any(|e| e.id == id && e.meta.folder.is_some()) {
+            let locked_root = crate::local_folders::single_workspace() && crate::shared_store::top_of_row(id).is_some();
+            if locked_root {
+                self.open_folder(id, window, cx);
+                if !self.expanded.contains(id) { self.set_sidebar_folder_open(id, true, false, cx); }
+                return;
+            }
             let shown = self.view == crate::app::View::Folder && self.folder_current.as_deref() == Some(id);
-            let (open_page, opening) = folder_click(on_icon, shown, self.expanded.contains(id));
+            let (open_page, fold) = folder_click(on_icon, shown, self.expanded.contains(id));
             if open_page && !self.open_folder(id, window, cx) { return; }
-            let folders: Vec<String> = if on_icon && all {
-                crate::tree::Tree::new(&self.entries).subtree(id).into_iter()
-                    .filter(|k| self.entries.iter().any(|e| &e.id == k && e.meta.folder.is_some())).collect()
-            } else { vec![id.to_string()] };
-            // Unfolded again: what was opened in it moves to its latest visit (`HELD`).
-            for f in folders { if opening { crate::folder_page::release_visits(Some(&f)); self.expanded.insert(f); } else { self.expanded.remove(&f); } }
-            self.folder_drag.kick(id, 3.5);
-            cx.notify();
+            let Some(opening) = fold else { cx.notify(); return };
+            self.set_sidebar_folder_open(id, opening, on_icon && all, cx);
         } else { self.open(id, window, cx); }
+    }
+
+    pub(crate) fn set_sidebar_folder_open(&mut self, id: &str, opening: bool, all: bool, cx: &mut Context<Self>) {
+        if !opening && crate::local_folders::single_workspace() && crate::shared_store::top_of_row(id).is_some() { return; }
+        let folders: Vec<String> = if all {
+            crate::tree::Tree::new(&self.entries).subtree(id).into_iter()
+                .filter(|k| self.entries.iter().any(|e| &e.id == k && e.meta.folder.is_some())).collect()
+        } else { vec![id.to_string()] };
+        // Unfolded again: what was opened in it moves to its latest visit (`HELD`).
+        for f in folders { if opening { crate::folder_page::release_visits(Some(&f)); self.expanded.insert(f); } else { self.expanded.remove(&f); } }
+        self.folder_drag.kick(id, 3.5);
+        cx.notify();
     }
 
     pub(crate) fn track_sidebar_press(&mut self, ev: &MouseMoveEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -1061,27 +1076,24 @@ impl Workspace {
 }
 
 /// What a click on a folder's row does, from where it landed (`on_icon`: the chevron), whether the
-/// folder's page is the one shown and whether it is unfolded: (open its page, unfold it — else fold).
-/// Every click flips the fold; the row also opens the page when another is shown (opening a folder
-/// elsewhere, by search, links or back, leaves the tree alone, #556).
-fn folder_click(on_icon: bool, shown: bool, unfolded: bool) -> (bool, bool) { (!on_icon && !shown, !unfolded) }
+/// folder's page is the one shown and whether it is unfolded: (open its page, the fold to set).
+/// The name opens the page and leaves the fold alone; only the chevron folds and unfolds (#623,
+/// as Finder's sidebar and VS Code's tree do; opening a folder elsewhere, by search, links or
+/// back, leaves the tree alone too, #556).
+fn folder_click(on_icon: bool, shown: bool, unfolded: bool) -> (bool, Option<bool>) { (!on_icon && !shown, on_icon.then_some(!unfolded)) }
 
 #[cfg(test)]
 mod tests {
     use super::{Entry, PITCH, Row, Spring, folder_click, group_gaps, slot_depth, takes_drop, top_slot};
 
-    /// #470: a folder unfolded while a page inside it is open folds at the first click on its row
-    /// (and its page opens), as Obsidian's do; a folded one unfolds and opens; on the folder's own
-    /// page, and from the chevron, a click only flips the fold.
+    /// #623: a click on a folder's name opens its page (if another is shown) and leaves its fold
+    /// as it is, unfolded or not; only the chevron folds and unfolds, and opens nothing.
     #[test]
-    fn one_click_on_a_folder_row_flips_its_fold() {
-        assert_eq!(folder_click(false, false, true), (true, false));
-        assert_eq!(folder_click(false, false, false), (true, true));
-        assert_eq!(folder_click(false, true, true), (false, false));
-        assert_eq!(folder_click(false, true, false), (false, true));
-        for shown in [false, true] {
-            assert_eq!(folder_click(true, shown, true), (false, false));
-            assert_eq!(folder_click(true, shown, false), (false, true));
+    fn the_name_opens_and_the_chevron_folds() {
+        for unfolded in [false, true] {
+            assert_eq!(folder_click(false, false, unfolded), (true, None), "another page shown: open this one");
+            assert_eq!(folder_click(false, true, unfolded), (false, None), "its own page shown: nothing to do");
+            for shown in [false, true] { assert_eq!(folder_click(true, shown, unfolded), (false, Some(!unfolded)), "the chevron flips the fold"); }
         }
     }
 
@@ -1114,7 +1126,7 @@ mod tests {
     fn row(kind: &str, depth: usize) -> Row {
         let meta = crate::store::Meta { folder: (kind != "doc").then(String::new), ..Default::default() };
         let note = (kind == "page").then(|| "note".to_string());
-        Row { entry: Entry { id: kind.into(), meta, title: String::new(), icon: None, body: "".into(), reminders: vec![], links: vec![], note, top: String::new() }.into(), depth }
+        Row { entry: Entry { id: kind.into(), meta, title: String::new(), icon: None, body: "".into(), reminders: vec![], links: vec![], note, top: String::new(), tags: vec![], aliases: vec![] }.into(), depth }
     }
 
     /// A top-level folder's heading lands before another's heading or after the last group, never inside one.

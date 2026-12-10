@@ -7,7 +7,7 @@
 
 [Setup]
 AppId={{59DC98EE-A136-40C9-A7BD-EB0CC50E37C2}
-AppName=Quiet
+AppName=QingYu
 AppVersion={#AppVersion}
 AppPublisher=Quiet
 AppPublisherURL=https://github.com/s1dashu/quiet-md
@@ -35,7 +35,7 @@ SolidCompression=yes
 CloseApplications=yes
 RestartApplications=no
 ChangesAssociations=yes
-; The quiet command on the user's PATH (task addtopath): running programs hear of it.
+; The qingyu command on the user's PATH (task addtopath): running programs hear of it.
 ChangesEnvironment=yes
 SetupLogging=yes
 #ifdef Signed
@@ -49,16 +49,16 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Messages]
 SelectDirLabel3=Choose an install folder. Your notes are stored separately.
-SelectTasksLabel2=Make Quiet easier to reach.
-FinishedLabel=Quiet is ready. A quiet place for your notes.
+SelectTasksLabel2=Make QingYu easier to reach.
+FinishedLabel=QingYu is ready. A quiet place for your notes.
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; Flags: unchecked
-Name: "addtopath"; Description: "Add the quiet command to PATH (for the terminal and AI agents)"
+Name: "addtopath"; Description: "Add the qingyu command to PATH (for the terminal and AI agents)"
 
 [Files]
 Source: "{#AppSource}\quiet_md.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#AppSource}\quiet.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#AppSource}\qingyu.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#AppSource}\vcruntime140.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\LICENSE"; DestDir: "{app}"
 Source: "..\..\THIRD_PARTY.md"; DestDir: "{app}"
@@ -82,17 +82,17 @@ Root: HKA; Subkey: "Software\Classes\.markdown\OpenWithProgids"; ValueType: stri
 Root: HKA; Subkey: "Software\Classes\Applications\quiet_md.exe\SupportedTypes"; ValueType: string; ValueName: ".md"; ValueData: ""; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\Classes\Applications\quiet_md.exe\SupportedTypes"; ValueType: string; ValueName: ".markdown"; ValueData: ""
 ; Folders: "Open with Quiet" in the Explorer's context menu, listed under 本机文件.
-Root: HKA; Subkey: "Software\Classes\Directory\shell\QuietMd"; ValueType: string; ValueName: ""; ValueData: "Open with Quiet"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\Directory\shell\QuietMd"; ValueType: string; ValueName: ""; ValueData: "Open with QingYu"; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\Classes\Directory\shell\QuietMd"; ValueType: string; ValueName: "Icon"; ValueData: "{app}\quiet_md.exe,0"
 Root: HKA; Subkey: "Software\Classes\Directory\shell\QuietMd\command"; ValueType: string; ValueName: ""; ValueData: """{app}\quiet_md.exe"" ""%1"""
-; quietmd:// links (`quiet open`): they only navigate, see crates/core/src/app_url.rs.
-Root: HKA; Subkey: "Software\Classes\quietmd"; ValueType: string; ValueName: ""; ValueData: "URL:Quiet link"; Flags: uninsdeletekey
+; quietmd:// links (`qingyu open`): they only navigate, see crates/core/src/app_url.rs.
+Root: HKA; Subkey: "Software\Classes\quietmd"; ValueType: string; ValueName: ""; ValueData: "URL:QingYu link"; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\Classes\quietmd"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
 Root: HKA; Subkey: "Software\Classes\quietmd\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\quiet_md.exe,0"
 Root: HKA; Subkey: "Software\Classes\quietmd\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\quiet_md.exe"" ""%1"""
 
 [Run]
-Filename: "{app}\quiet_md.exe"; Description: "Launch Quiet"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\quiet_md.exe"; Description: "Launch QingYu"; Flags: nowait postinstall skipifsilent
 ; The in-app updater installs silently with /UPDATE=1 and expects the app back afterwards.
 Filename: "{app}\quiet_md.exe"; Flags: nowait; Check: IsUpdate
 
@@ -144,5 +144,5 @@ end;
 
 procedure InitializeWizard;
 begin
-  WizardForm.Caption := 'Quiet';
+  WizardForm.Caption := 'QingYu';
 end;

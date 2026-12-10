@@ -28,6 +28,8 @@ pub(crate) struct RecordUi {
 }
 
 pub(crate) fn open(v: &mut TableView, rec: RecId, window: &mut Window, cx: &mut Context<TableView>) {
+    // a 文件夹表's row is a page: it opens, there is no panel of its own
+    if let Some(page) = v.state.read(cx).folder_page(rec) { cx.emit(TableEvent::OpenPage(page)); return; }
     v.commit_edit(true, window, cx);
     commit(v, true, window, cx);
     if v.record.input.is_none() {

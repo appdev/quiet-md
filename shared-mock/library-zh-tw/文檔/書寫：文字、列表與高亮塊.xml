@@ -1,0 +1,84 @@
+<title>書寫：文字、列表與高亮塊</title>
+<p>文檔由一個個塊組成：段落、標題、列表、引用、高亮塊……這篇講怎麼寫文字、搭結構，以及最常用的幾種塊，並附上最常用的快捷鍵。</p>
+<h1>用標題搭起文章結構</h1>
+<p>輕羽支持九級標題。一般兩三級就夠用了；更深的層級適合篇幅很長的規格文檔和細緻的大綱。</p>
+<h2>標題層級</h2><p>下面是幾個示例：</p>
+<h3>章節中的一個小節</h3><h4>一個更小的要點</h4><h5>再往下一層細節</h5>
+<p>輸入一到九個 <code>#</code> 再加一個空格即可。也可以用 <code>⌘ ⌥ 1</code> 到 <code>⌘ ⌥ 9</code>。斜槓菜單里列出了前五級標題；<code>⌘ ⌥ 0</code> 可以把標題變回正文。</p>
+<table><colgroup><col width="200"/><col width="240"/><col width="250"/></colgroup><thead><tr><th><p>樣式</p></th><th><p>輸入</p></th><th><p>快捷鍵</p></th></tr></thead><tbody>
+<tr><td><p>正文</p></td><td><p>—</p></td><td><p><code>⌘ ⌥ 0</code></p></td></tr>
+<tr><td><p>一級標題</p></td><td><p><code># </code></p></td><td><p><code>⌘ ⌥ 1</code></p></td></tr>
+<tr><td><p>二級標題</p></td><td><p><code>## </code></p></td><td><p><code>⌘ ⌥ 2</code></p></td></tr>
+<tr><td><p>三級標題</p></td><td><p><code>### </code></p></td><td><p><code>⌘ ⌥ 3</code></p></td></tr>
+<tr><td><p>四至九級標題</p></td><td><p><code>#### </code> 到 <code>######### </code></p></td><td><p><code>⌘ ⌥ 4</code> 到 <code>⌘ ⌥ 9</code></p></td></tr>
+</tbody></table>
+<p>標題會自動出現在頁面目錄中。寫長文檔時，可以先列好提綱，再逐節填充內容。</p>
+<h2>標題自動編號</h2><p>在標題開頭輸入 <code>1. </code> 即可開啓自動編號。編號跟隨標題層級，插入或移動章節時會自動更新。</p>
+<h3 seq="auto">調研</h3><p>先弄清楚你想解決的問題。</p><h4 seq="auto">用戶訪談</h4><h4 seq="auto">現有方案</h4><h3 seq="auto">設計</h3><p>編號也會顯示在目錄里。</p>
+<h2>折疊章節</h2><p>把鼠標移到標題左側，點擊出現的三角形，就能隱藏或顯示它下面的內容。帶有子級的段落和列表項也能折疊。</p>
+<h3 folded="true">展開這個標題</h3><p>折疊只影響顯示，不影響保存的內容。再次點擊三角形，可以把這一節折疊起來。</p>
+<h1>文字樣式</h1><p>選中文字會彈出格式工具欄，也可以直接用快捷鍵。</p>
+<img src=".assets/guides/toolbar-zh-tw.jpg" caption="選中文字即可彈出格式工具欄" align="center"/>
+<table><colgroup><col width="200"/><col width="210"/><col width="280"/></colgroup><thead><tr><th><p>樣式</p></th><th><p>快捷鍵</p></th><th><p>Markdown</p></th></tr></thead><tbody>
+<tr><td><p><b>粗體</b></p></td><td><p><code>⌘ B</code></p></td><td><p><code>**文本**</code></p></td></tr>
+<tr><td><p><em>斜體</em></p></td><td><p><code>⌘ I</code></p></td><td><p><code>*文本*</code></p></td></tr>
+<tr><td><p><u>下划線</u></p></td><td><p><code>⌘ U</code></p></td><td><p><code>~文本~</code></p></td></tr>
+<tr><td><p><del>刪除線</del></p></td><td><p><code>⌘ ⇧ X</code></p></td><td><p><code>~~文本~~</code></p></td></tr>
+<tr><td><p><code>行內代碼</code></p></td><td><p><code>⌘ ⌃ C</code></p></td><td><p>用反引號把文字包起來</p></td></tr>
+<tr><td><p><b><em>粗斜體</em></b></p></td><td><p>先 <code>⌘ B</code>，再 <code>⌘ I</code></p></td><td><p><code>***文本***</code></p></td></tr>
+</tbody></table>
+<p>樣式可以疊加使用：<b><u>既加粗又帶下划線</u></b>，或者<del><em>斜體再划掉</em></del>。Markdown 格式會在你輸入結尾的標記時生效。如果想保留原樣的字符，按一次 <code>⌘ Z</code> 撤銷轉換即可。</p>
+<callout emoji="📌" background-color="light-yellow" border-color="yellow"><p><code>~文本~</code>、<code>_斜體_</code> 和 <code>__粗體__</code> 的前後需要有空格或位於行首行尾。這樣像 <code>file_name</code> 這樣的名字就不會被誤轉成格式。</p></callout>
+<h1>顏色與高亮</h1><p>工具欄里的 A 按鈕提供文字顏色和背景高亮。固定使用少數幾種顏色，讀者更容易記住每種顏色代表甚麼。</p>
+<h2>文字顏色</h2><p><span text-color="gray">灰色</span>、<span text-color="red">紅色</span>、<span text-color="orange">橙色</span>、<span text-color="yellow">黃色</span>、<span text-color="green">綠色</span>、<span text-color="blue">藍色</span>和<span text-color="purple">紫色</span>。</p>
+<h2>背景高亮</h2><p><span background-color="light-gray">淺灰色</span> <span background-color="light-red">淺紅色</span> <span background-color="light-orange">淺橙色</span> <span background-color="light-yellow">淺黃色</span> <span background-color="light-green">淺綠色</span> <span background-color="light-blue">淺藍色</span> <span background-color="light-purple">淺紫色</span></p>
+<p><span background-color="medium-gray">中灰色</span> <span background-color="gray">灰色</span> <span background-color="red">紅色</span> <span background-color="orange">橙色</span> <span background-color="yellow">黃色</span> <span background-color="green">綠色</span> <span background-color="blue">藍色</span> <span background-color="purple">紫色</span></p>
+<p>顏色可以組合使用：<span text-color="red" background-color="light-red">需要關注</span>，或者<span text-color="green" background-color="light-green">已檢查完成</span>。按 <code>⌘ ⌥ H</code> 可以把上次用過的顏色應用到新的選區。要去掉顏色，在顏色面板里點“恢復默認”。</p>
+<h2>段落背景</h2><p background-color="light-blue">想給整段文字上色，打開它的塊菜單，選一個背景顏色即可。這一段用的是淺藍色。</p><p background-color="light-green">相鄰且背景色相同的段落，看起來會連成一整塊。</p>
+<h1>鏈接</h1><p>選中文字後按 <code>⌘ K</code> 添加網址，比如 <a href="https://www.apple.com/macos/">macOS 官網</a>。沒有選中文字時，可以同時填寫鏈接文字和網址。</p>
+<ul><li>輸入以 <code>https://</code>、<code>http://</code> 或 <code>www.</code> 開頭的地址，再輸入一個空格，它就會變成鏈接。</li><li>鼠標懸停在鏈接上，可以編輯、移除鏈接或複製地址。</li><li>點擊鏈接會在瀏覽器中打開。</li><li>要鏈接到本文的某個標題，在網址欄輸入 <code>#</code> 再選擇標題，比如這個指向 <a href="#任務">任務</a> 的鏈接。點擊後會滾動到那裡。</li><li>要在筆記之間互相鏈接，輸入 <code>@</code> 即可，詳見 <cite type="doc" href="../日常使用/整理與查找筆記.xml" file-type="docx">整理與查找筆記</cite>。</li></ul>
+<h1>段落排版</h1><h2>新段落與換行</h2><p><code>Enter</code> 開始一個新段落。<code>⇧ Enter</code> 在當前段落內換行。<br/>這一行和上一行屬於同一個段落。</p>
+<h2>對齊</h2><p align="center">用 <code>⌘ ⇧ E</code> 居中對齊。</p><p align="right">用 <code>⌘ ⇧ R</code> 右對齊。</p><p>用 <code>⌘ ⇧ L</code> 恢復左對齊。塊菜單里也有這些選項。</p>
+<h2>縮進</h2><p>按 <code>Tab</code> 讓段落成為上一段的子級，按 <code>⇧ Tab</code> 移回原來的層級。<p>這是一個子段落，它會跟著父段落一起移動和折疊。<p>子段落下面還可以再有子段落。</p></p></p>
+<h1>操作塊的三種方式</h1><h2>斜槓菜單</h2><p>在空行輸入 <code>/</code>。繼續輸入可以縮小範圍，用方向鍵選擇，按 Enter 插入。</p>
+<img src=".assets/guides/slash-zh-tw.jpg" caption="輸入斜槓，搜索想要的塊，再按 Enter" align="center"/>
+<p>菜單里有文本、標題、列表、任務、代碼塊、引用、高亮塊、分隔線、鏈接、圖片、文件、表格、分欄、公式、畫板、按鈕、日期提醒和倒計時。試試 <code>/表格</code>、<code>/代碼</code>、<code>/高亮塊</code> 或 <code>/倒計時</code>。</p>
+<h2>塊手柄</h2><p>把鼠標移到塊的左側，就會出現它的手柄。點擊手柄可以打開塊菜單。</p>
+
+<ol><li><b>轉換為：</b>把段落直接變成標題、列表、任務、引用、高亮塊或代碼塊，不用重新輸入。</li><li><b>縮進和對齊：</b>調整層級和水平對齊方式。</li><li><b>顏色：</b>設置塊的文字顏色和背景顏色。</li><li><b>剪切、複製或刪除：</b>對這個塊及其子級一起操作。</li><li><b>在下方添加：</b>在它正下方插入一個新塊。</li></ol><p>在空行上，手柄會變成一個加號按鈕，點擊即可打開插入菜單。</p>
+<h2>移動塊</h2><p>拖動手柄就能移動塊。藍色的線標出放置的位置；往右拖可以把它嵌套到上一個塊下面。選中多個塊可以一起移動。也可以按 <code>⌃ ⇧ ↑</code> 或 <code>⌃ ⇧ ↓</code> 把當前塊上移或下移一位。</p>
+<h1>列表</h1><h2>無序列表</h2><p>輸入 <code>- </code> 或按 <code>⌘ ⇧ 8</code>。用 <code>Tab</code> 和 <code>⇧ Tab</code> 調整嵌套層級。</p>
+<ul><li>出行打包<ul><li>證件<ul><li>護照</li><li>行程預訂單</li></ul></li><li>充電器、轉換插頭和充電寶</li></ul></li><li>出發當天<ul><li>預留充足的時間去車站</li></ul></li></ul>
+<p>在空的列表項上按 Enter，就會回到正文。</p>
+<h2>有序列表</h2><p>輸入 <code>1. </code> 或按 <code>⌘ ⇧ 7</code>。編號會自動更新，嵌套的列表會換用另一種編號樣式。</p>
+<ol><li>準備材料<ol><li>15 克咖啡粉，中細研磨</li><li>250 毫升熱水</li></ol></li><li>先注入 30 毫升水，等待 30 秒</li><li>剩下的水分三次注入</li></ol>
+<p>點擊編號，可以繼續之前的編號、開始新列表，或者設置起始值。</p><ol><li seq="5">移開濾杯，輕輕搖晃咖啡</li><li>倒入溫熱的杯子</li></ol>
+<h2>折疊列表</h2><p>帶有子級的列表項會顯示折疊三角形。試試這一個：</p><ul><li folded="true">參考筆記<ul><li>研磨粗細會影響萃取時間</li><li>比較不同咖啡豆時，用同一套參數</li></ul></li></ul>
+<h1>任務</h1><p>輸入 <code>[] </code> 或按 <code>⌘ ⌥ T</code>。點擊復選框，或者在光標位於任務中時按 <code>⌘ Enter</code>，即可切換完成狀態。</p>
+<checkbox done="true">確定發佈日期</checkbox><checkbox done="true">完成設計評審</checkbox><checkbox done="false">準備發佈<checkbox done="true">撰寫更新說明</checkbox><checkbox done="false">截取界面截圖</checkbox><checkbox done="false">審校英文文案</checkbox></checkbox><checkbox done="false">同步最新進展</checkbox>
+<p>任務可以嵌套、設置顏色和移動，也可以放在表格或高亮塊里。</p>
+<h1>引用</h1><p>輸入 <code>&gt; </code> 或按 <code>⌘ ⇧ &gt;</code> 創建引用。引用里可以包含多個段落和列表。</p>
+<blockquote><p><b>評審會記錄</b></p><ul><li>先保證穩定性，再增加新功能。</li><li>每週五回顧本周的改動。</li></ul></blockquote>
+<h1>高亮塊</h1><p>高亮塊由圖標、背景色和可選的邊框組成。可以從斜槓菜單插入，也可以把現有段落轉換成高亮塊。</p>
+<callout emoji="💡" background-color="light-blue" border-color="blue"><p><b>提示：</b>讀者容易漏掉的實用細節，適合放進高亮塊。</p></callout>
+<callout emoji="✅" background-color="light-green" border-color="green"><p><b>已完成：</b>評審結束，下一步也已明確。</p></callout>
+<callout emoji="⚠️" background-color="light-yellow" border-color="yellow"><p><b>注意：</b>重要的筆記記得備份。</p></callout>
+<callout emoji="📚" background-color="light-purple" border-color="purple"><p>每類筆記固定用一種顏色。</p></callout>
+<callout emoji="🗒️" background-color="light-gray"><p>不帶邊框的低調樣式，適合放補充說明。</p></callout>
+<p>鼠標懸停在高亮塊上，用調色板按鈕可以修改文字、邊框和填充顏色。點擊圖標可以換一個表情。</p>
+<h1>分隔線</h1><p>輸入 <code>---</code> 或按 <code>⌘ ⌥ S</code>。分隔線是點線、實線還是虛線，由文檔主題決定。</p><hr/>
+<h1>互動塊</h1><h2>日期提醒</h2><p>從斜槓菜單插入日期提醒，或按 <code>⌘ ⌥ W</code>。比如，可以把評審安排在 <time expire-time="1794189600000" notify-time="1794189600000" should-notify="true">2026-11-09 10:00</time>，並把年底截止日期設為 <time expire-time="1798732740000" notify-time="1798678800000" should-notify="true" is-whole-day="true">2026-12-31</time>。</p>
+<ul><li>點擊日期即可修改。可以加上具體時間，也可以設為全天。</li><li>可以選擇在事件發生時提醒，也可以提前提醒。全天提醒在上午 9:00 發出。</li><li>一周內即將到來的日期顯示為橙色，已過期的顯示為紅色，更晚的顯示為藍色。</li></ul>
+<callout emoji="🔔" background-color="light-yellow" border-color="yellow"><p>輕羽需要保持運行才能發送提醒通知。退出應用後，提醒會暫停，直到再次打開應用。</p></callout>
+<h2>倒計時</h2><p>插入倒計時後，點擊鉛筆按鈕設置時長或日期，用調色板修改顏色。下面這個示例倒數到元旦：</p>
+<countdown duration="2004276" start-time="1796728525000" notify="true" color="#4E83FD" timing="date" date="2027-01-01" time="00:00"/>
+<p>還可以開啓倒計時結束時的應用內提醒。</p>
+<h2>按鈕</h2><p>按鈕可以打開一個網址，或者為當前文檔創建副本。在會議記錄或日記這類可重復使用的模板里，創建副本按鈕特別好用。</p>
+<p><button action="OpenLink" src="https://www.apple.com/macos/" background-color="light-blue">瞭解 macOS</button> <button action="DuplicatePage" background-color="light-green">為這篇指南創建副本</button></p><p>鼠標懸停在按鈕上並點擊編輯，可以修改它的文字、顏色和動作。</p>
+<callout emoji="⌨️" background-color="light-gray"><p>打字時用 Markdown 寫法（<code>## </code>、<code>- </code>、<code>**粗體**</code> 等）也能排版，中文輸入法打出的全角符號同樣有效。完整的對照表見 <cite type="doc" href="../Markdown 文件/輕羽里的 Markdown.xml" file-type="docx">輕羽里的 Markdown</cite>。</p></callout>
+<h1>評論</h1><p>選中文字後按 <code>⌘ ⌥ M</code>，或點擊格式工具欄里的評論按鈕，就能在右側的評論欄寫下評論，正文會讓出位置。塊菜單和右鍵菜單里也有「評論」，可以評論整張圖片、代碼塊或畫板。頂欄的評論按鈕展開或收起評論欄；文檔還沒有評論時，點它會在頁面末尾的「全文評論」里評論整篇文檔。</p>
+<ul><li>被評論的文字帶淡藍色底紋和下划線，選中對應評論時顏色加深。點擊它，右側對應的評論卡片會被選中，可以直接回復。</li><li>評論卡片跟隨原文排列。鼠標移到卡片上，可以用 ↓ ↑ 切換上一條、下一條，用鏈接按鈕複製評論鏈接，點 ✓ 解決評論。解決的評論收進文檔「更多」菜單的「歷史評論」，可以在那裡重新打開。評論欄頂部的 » 把它收起成頁邊的計數。</li><li>把鼠標移到一條回復上，可以點 👍 回應，或用它的「…」菜單編輯、刪除；刪除第一條回復會刪除整條評論。</li><li>修改、移動原文，或撤銷重做，評論都會跟著走。原文被刪掉時，評論保留下來，並標上「原文已刪除」。</li><li>右鍵文件夾選擇「查看評論」，可以按文檔列出這個文件夾里的全部評論，點一條就會打開對應文檔。</li><li>評論顯示的名字可以在「設置 › 編輯 › 評論署名」里修改。</li></ul>
+<p>Markdown 文件的評論保存在文檔庫的 <code>.quiet/comments/</code> 里，不會改動正文；Codex、Claude 等助手也能通過 <code>qingyu comments</code> 命令讀取和回復評論。</p>
+<h1>撤銷、複製與粘貼</h1><ul><li><code>⌘ Z</code> 撤銷編輯；<code>⌘ ⇧ Z</code> 或 <code>⌘ Y</code> 重做。連續輸入的內容會合併為一步撤銷。</li><li>在輕羽內複製，會保留樣式、顏色、表格和圖片。</li><li>從網頁或飛書粘貼時，會保留支持的文檔結構。Markdown 文本在粘貼時會自動轉換。</li><li><code>⌘ ⇧ V</code> 粘貼為純文本。</li></ul>
+<h1>拼寫和語法</h1><p>拼錯的詞下面會出現紅色波浪線（macOS 上語法問題是綠線）。右鍵點擊它，可以選建議的寫法，或者「學習拼寫」「忽略」。中文、代碼、鏈接和公式不檢查。在 設置 › 編輯 › 拼寫和語法 里可以關掉、檢查語法或選擇語言。</p>
+<hr/><p>下一篇：<cite type="doc" href="表格、分欄、代碼與公式.xml" file-type="docx">表格、分欄、代碼與公式</cite>。</p>

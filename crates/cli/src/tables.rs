@@ -33,7 +33,7 @@ impl OpenTable {
 }
 
 pub(crate) fn row_id(s: &str) -> R<RecId> {
-    s.trim().trim_start_matches(['r', '#']).parse::<RecId>().map_err(|_| fail("bad_args", format!("row {s:?}: rows are r1, r2… as `quiet table` lists them")))
+    s.trim().trim_start_matches(['r', '#']).parse::<RecId>().map_err(|_| fail("bad_args", format!("row {s:?}: rows are r1, r2… as `qingyu table` lists them")))
 }
 
 /// A cell as the text a paste would hold: lists joined with commas.
@@ -234,7 +234,7 @@ pub(crate) fn sort_arg(t: &Table, v: &Value) -> R<SortBy> {
 
 pub(crate) fn sort_text(t: &Table, s: &SortBy) -> String { format!("{}{}", t.field(s.field).map_or("?", |f| f.name.as_str()), if s.desc { ":desc" } else { "" }) }
 
-/// What `quiet table` shows: a view (or the whole table) with the
+/// What `qingyu table` shows: a view (or the whole table) with the
 /// conditions, sorts and groups given laid over it. `pre`: a view's own 筛选
 /// that can't be joined with the one given (or with and), applied first.
 pub(crate) struct Query {
@@ -418,7 +418,7 @@ impl Session {
         let base = &self.tables[k].doc.base;
         let name = arg(a, "table").map(str::to_string).or(tref.table.clone());
         let t = match &name {
-            Some(n) => base.table_named(n).ok_or_else(|| fail("not_found", format!("no table {n:?}; tables: {}", names(base))).hint("`quiet table DOC` lists the tables; pick one with --table NAME"))?,
+            Some(n) => base.table_named(n).ok_or_else(|| fail("not_found", format!("no table {n:?}; tables: {}", names(base))).hint("`qingyu table DOC` lists the tables; pick one with --table NAME"))?,
             None => base.tables.first().ok_or_else(|| fail("not_found", "the file holds no tables"))?,
         };
         Ok((k, t.id))
@@ -570,7 +570,7 @@ impl Session {
         let mut log = vec![];
         for r in &rows {
             let id = row_id(r.get("_id").and_then(Value::as_str).ok_or_else(|| fail("bad_args", "each row to update needs its _id (r12)"))?)?;
-            if self.tab(k, tid).record(id).is_none() { return Err(fail("not_found", format!("no row r{id}")).hint("`quiet table DOC` lists the rows")); }
+            if self.tab(k, tid).record(id).is_none() { return Err(fail("not_found", format!("no row r{id}")).hint("`qingyu table DOC` lists the rows")); }
             let cells = self.fields_of(k, tid, r)?;
             let (fids, line): (Vec<FieldId>, Vec<String>) = cells.into_iter().unzip();
             if !fids.is_empty() { self.tables[k].doc.paste(tid, &[id], &fids, &[line]); }
@@ -605,7 +605,7 @@ impl Session {
             _ if a.get("where").is_some() => self.matching(k, tid, a)?,
             _ => return Err(fail("bad_args", "rows: row ids (r12 …), or where: conditions picking them")),
         };
-        if let Some(x) = ids.iter().find(|id| self.tab(k, tid).record(**id).is_none()) { return Err(fail("not_found", format!("no row r{x}")).hint("`quiet table DOC` lists the rows")); }
+        if let Some(x) = ids.iter().find(|id| self.tab(k, tid).record(**id).is_none()) { return Err(fail("not_found", format!("no row r{x}")).hint("`qingyu table DOC` lists the rows")); }
         Ok(ids)
     }
 

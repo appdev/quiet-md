@@ -4,7 +4,7 @@
 //! top-level folder's page, as on the desktop: there is no page above them, the sidebar (the phone's
 //! drawer) switches between them. Every folder of the account comes down by itself
 //! (`desktop::join_all`); while one does, its page shows skeleton cards and its sidebar row shimmers.
-//! With no folder on the device yet, [`Workspace::render_cloud_home`] holds that page's place. The account sits where the desktop's would, at the foot of the
+//! With no folder on the device yet, the desktop's empty page holds that page's place. The account sits where the desktop's would, at the foot of the
 //! sidebar (the phone's drawer): avatar and name, opening 设置 › 同步 (space, sign out, delete).
 //!
 //! The words follow docs/design/cloud-sync.md §0.3.
@@ -12,7 +12,6 @@
 use super::*;
 use crate::design::{Spinner, color, icon};
 use crate::phone::{Haptic, haptic, text};
-use crate::theme::Theme;
 use gpui::prelude::FluentBuilder;
 
 /// A way to sign in, shown as one button on the sign-in page.
@@ -56,7 +55,6 @@ impl Provider {
 }
 
 thread_local! {
-    static HOME_SCROLL: ScrollHandle = ScrollHandle::new();
     /// The skeletons' light runs from here.
     static SHIMMER: web_time::Instant = web_time::Instant::now();
 }
@@ -113,7 +111,7 @@ impl Workspace {
         page.pt(px(top)).pb(px(bottom.max(16.).max(keyboard) + 8.)).px(px(24.)).flex().flex_col().items_center()
             .child(div().flex_1().min_h(px(24.)))
             .child(img(crate::settings::about_icon()).size(px(88.)).flex_none())
-            .child(div().pt(px(20.)).text_size(px(34.)).line_height(px(41.)).font_weight(FontWeight::BOLD).text_color(color::foreground()).child("Quiet"))
+            .child(div().pt(px(20.)).text_size(px(34.)).line_height(px(41.)).font_weight(FontWeight::BOLD).text_color(color::foreground()).child(crate::settings::app_name()))
             .child(div().pt(px(8.)).max_w(px(col)).text_center().text_size(px(text(17.))).line_height(px(text(24.))).text_color(color::muted_foreground())
                 .child(tr("登录后，你在电脑上同步的文件夹都在这里，改动随写随存，回到电脑上接着写。", "Sign in and the folders you sync on your computer are here. What you write saves as you go and is waiting back on your computer.")))
             .child(if phone { div().flex_1().min_h(px(32.)) } else { div().h(px(40.)).flex_none() })
@@ -160,62 +158,6 @@ impl Workspace {
             grid = grid.child(line);
         }
         grid
-    }
-
-    /// iOS with no folder on the device yet (`app.rs` opens a top-level folder's page whenever there
-    /// is one; there is no page above them): skeleton cards while the account's folders are on their
-    /// way, else the empty state, which makes the first folder. In the place a top-level folder's page has.
-    pub(crate) fn render_cloud_home(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let s = Cloud::status(cx).clone();
-        let phone = self.phone(window);
-        let vw = f32::from(window.viewport_size().width);
-        let main_w = vw - if self.sidebar_open && !self.drawer(window) { self.sidebar_w(window) } else { 0. };
-        let bottom = f32::from(window.insets().safe_area.bottom);
-        let signed_in = matches!(s.account, AccountState::SignedIn { .. });
-
-        // The folder pages' grid (`phone_cards`, `render_page_grid`): two columns on a phone, a tablet's as wide as its page.
-        let (n, gap, pad) = if phone { (2usize, 20., 16.) } else {
-            let (avail, gap) = ((main_w - 48.).max(1.), 24.);
-            let wide = (((avail + gap) / (200. + gap)).floor() as usize).max(1);
-            (if wide >= 4 { (((avail + gap) / (240. + gap)).floor() as usize).max(4) } else { (((avail + gap) / (160. + gap)).floor() as usize).clamp(1, 3) }, gap, 24.)
-        };
-        let col_w = ((main_w - 2. * pad - gap * (n - 1) as f32) / n as f32).max(1.);
-        let card_h = if phone { (col_w * 1.2).round() } else { col_w * 6. / 5. };
-
-        // Coming: the account's folders not here yet (each downloads by itself, `desktop::join_all`), or,
-        // before the account's first answer (its folders come with its space), a row of them, not 还没有文件夹.
-        let coming = signed_in && (!s.elsewhere.is_empty() || s.usage.is_none());
-        let grid = coming.then(|| div().pt(px(8.)).px(px(pad)).child(self.skeleton_cards(if phone { 4 } else { n.max(2) }, 0, n, col_w, card_h, gap, window)));
-
-        let expired = matches!(s.account, AccountState::Expired { .. }).then(|| div().id("cloud-expired").mx(px(pad)).mb(px(8.)).px(px(16.)).py(px(12.)).rounded(px(14.)).bg(color::muted())
-            .flex().items_center().gap(px(12.))
-            .child(div().flex_1().text_size(px(text(15.))).line_height(px(text(20.))).text_color(color::foreground())
-                .child(tr("登录已过期。改动先保存在这里，重新登录后自动补传。", "Your sign-in has expired. Changes are kept here and upload once you sign in again.")))
-            .child(crate::design::Button::primary("cloud-sign-in-again").label(tr("重新登录", "Sign in again")).on_click(cx.listener(|_, _, _, cx| Cloud::sign_in(cx)))));
-
-        // Nothing in the cloud either: make the first folder (it syncs from the start).
-        let empty = (!coming).then(|| div().mx(px(32.)).pt(px(72.)).flex().flex_col().items_center().gap(px(10.))
-            .child(icon("folder", 40., color::muted_foreground()))
-            .child(div().text_size(px(text(17.))).font_weight(FontWeight::SEMIBOLD).text_color(color::foreground()).child(tr("还没有文件夹", "No folders yet")))
-            .child(div().max_w(px(320.)).text_center().text_size(px(text(15.))).line_height(px(text(20.))).text_color(color::muted_foreground())
-                .child(tr("新建一个文件夹开始写。它会同步到云端，在电脑上的 Quiet 里也能打开。", "Make a folder to start writing. It syncs to the cloud, and opens in Quiet on your computer too.")))
-            .child(div().pt(px(10.)).child(crate::design::Button::primary("cloud-new-folder").icon("folder-plus").label(tr("新建文件夹", "New Folder"))
-                .on_click(cx.listener(|w, _, window, cx| { haptic(Haptic::Light); w.new_cloud_folder(window, cx); })))));
-
-        let column = div().id("cloud-home-rows").flex_1().min_h_0().overflow_y_scroll().track_scroll(&HOME_SCROLL.with(|s| s.clone()))
-            .child(div().w_full().flex().flex_col().when(!phone, |d| d.pt(px(8.)))
-                .children(expired)
-                .children(grid)
-                .children(empty)
-                .child(div().h(px(bottom + 32.))));
-
-        // The bar: the drawer's button on a phone, the sidebar's on a tablet when it is hidden.
-        let lead = crate::design::Button::ghost("open-sidebar").icon(crate::sidebar::toggle_glyph(false))
-            .on_click(cx.listener(move |w, _, _, cx| if phone { w.sidebar_open = true; cx.notify(); } else { w.set_sidebar(true, cx) })).into_any_element();
-        let bar = div().h(px(crate::phone::BAR_H)).flex_none().flex().items_center().pl(px(crate::sidebar::TOUCH_BUTTON_X)).pr(px(12.))
-            .when(phone || !self.sidebar_open, |d| d.child(lead));
-        div().relative().flex_1().min_w_0().h_full().flex().flex_col().bg(Theme::bg_body()).font_family(crate::theme::ui_family())
-            .child(bar).child(column).into_any_element()
     }
 
     /// The first folder, made on the device: added, synced to a new cloud folder, opened.

@@ -408,6 +408,7 @@ impl Workspace {
     /// A new tab after the one in front (after the pinned ones), showing `target` (the default
     /// page when none) once it comes forward.
     pub(crate) fn new_tab(&mut self, target: Option<String>, front: bool, window: &mut Window, cx: &mut Context<Self>) -> u64 {
+        if self.standalone() { return self.tabs.front() }
         let id = self.tabs.id();
         let pi = self.tabs.focused();
         let at = (self.tabs.panes[pi].active + 1).max(self.tabs.panes[pi].pinned());
@@ -800,11 +801,17 @@ impl Workspace {
     /// with the sidebar closed, so it keeps clear of the traffic lights and holds the sidebar's button.
     /// The tabs shrink together to `TAB_MIN_W` and past that scroll sideways (Chrome's), under an
     /// overlay scrollbar along the strip's foot.
-    pub(crate) fn render_strip(&self, pane: u64, corner: bool, cx: &mut Context<Self>) -> AnyElement {
+    pub(crate) fn render_strip(&self, pane: u64, corner: bool, floating: bool, cx: &mut Context<Self>) -> AnyElement {
         let Some(p) = self.tabs.pane_ix(pane).map(|i| &self.tabs.panes[i]) else { return div().into_any_element() };
         let focused = pane == self.tabs.focus;
-        let page = if p.tabs.get(p.active).is_some_and(|t| t.state.is_none() && self.view == View::Doc) { crate::editor_theme::Theme::bg_body() } else { Theme::bg_body() };
-        let strip_bg = Theme::bg_overlay();
+        let base_page = if p.tabs.get(p.active).is_some_and(|t| t.state.is_none() && self.view == View::Doc) { crate::editor_theme::Theme::bg_body() } else { Theme::bg_body() };
+        // Floating over the document, the strip and the header share the header's glass: the strip's
+        // step is a tint laid around the tab in front, which stays bare glass, one surface with the
+        // header below it. `room` and `holed` carry what this frame's layout found to that paint.
+        let page = if floating { base_page.opacity(0.9) } else { base_page };
+        let strip_bg = if floating { gpui::transparent_black() } else { Theme::bg_overlay() };
+        let room = std::rc::Rc::new(std::cell::Cell::new(None::<Bounds<Pixels>>));
+        let holed = std::rc::Rc::new(std::cell::Cell::new(false));
         let sc = self.tabs.strip_of(pane);
         // a new tab, or another brought forward: scrolled fully into view
         let front = p.tabs.get(p.active).map_or(0, |t| t.id);
@@ -826,7 +833,7 @@ impl Workspace {
             let divider = prev.is_some_and(|(prev_active, prev_id)| !active && !prev_active && hovered != Some(id) && hovered != Some(prev_id));
             // the face of the tab in front, one surface with the page: rounded at the top, flaring out at
             // the foot by an inward arc either side; one path, so its feet cover nothing of a neighbour's
-            let face = active.then(|| canvas(|_, _, _| {}, move |b, _, window, _| if let Some(p) = tab_face(b) { window.paint_path(p, page) }).absolute().inset_0());
+            let face = active.then(|| { let holed = holed.clone(); canvas(|_, _, _| {}, move |b, _, window, _| if !holed.get() && let Some(p) = tab_face(b) { window.paint_path(p, page) }).absolute().inset_0() });
             // under the pointer, a tab behind lights a rounded field inside its face, in the strip's middle
             let lit = (!active).then(|| div().absolute().top_0().bottom(px(FOOT)).left(px(FLARE)).right(px(FLARE)).rounded(px(8.))
                 .group_hover("tab", |s| s.bg(Theme::fill_hover())));
@@ -918,6 +925,19 @@ impl Workspace {
         div()
             .id(("strip", pane))
             .child({ let rec = self.tabs.places.clone(); canvas(move |b, _, _| { rec.borrow_mut().strips.insert(pane, b); }, |_, _, _, _| {}).absolute().inset_0() })
+            .when(floating, |d| d.child({
+                let (rec, room) = (self.tabs.places.clone(), room.clone());
+                let tint = Theme::bg_overlay().opacity(0.78);
+                canvas(|_, _, _| {}, move |b, _, window, _| {
+                    // the face in full view: the tint goes round it; scrolled part out of view, the
+                    // face is filled as before (a moment, while the tabs scroll by hand)
+                    let face = rec.borrow().tabs.get(&front).copied();
+                    let around = face.zip(room.get()).filter(|(f, r)| f.left() >= r.left() - px(0.5) && f.right() <= r.right() + px(0.5))
+                        .and_then(|(f, _)| strip_around(b, f));
+                    holed.set(around.is_some());
+                    match around { Some(p) => window.paint_path(p, tint), None => window.paint_quad(fill(b, tint)) }
+                }).absolute().inset_0()
+            }))
             .relative()
             .h(px(STRIP_H))
             .flex_none()
@@ -935,7 +955,9 @@ impl Workspace {
                     .on_click(cx.listener(|w, _, _, cx| w.set_sidebar(true, cx))))))
             // the tabs take what they want up to the room there is, then scroll; "+" right after the last
             // (Chrome's: 6 from its face, as two faces stand), so it stays at the right end once they scroll
-            .child(div().relative().flex_1().min_w_0().max_w(px(want)).h_full().child(row).child(strip_bar(sc)))
+            .child(div().relative().flex_1().min_w_0().max_w(px(want)).h_full()
+                .when(floating, |d| d.child(canvas(move |b, _, _| room.set(Some(b)), |_, _, _, _| {}).absolute().inset_0()))
+                .child(row).child(strip_bar(sc)))
             .child(div().flex_none().h_full().flex().items_center().pb(px(FOOT)).ml(px(6. - FLARE - 2.)).child(
                 crate::design::Button::ghost(("tab-new", pane)).no_drag().icon("plus")
                     .tip(crate::settings::tr("新建标签页", "New Tab"), Some(crate::shortcuts::hint("tabs::NewTab", "⌘ + T")))
@@ -961,6 +983,8 @@ impl Workspace {
         let right = pane.tabs.iter().enumerate().any(|(i, t)| i > ti && !t.pinned);
         let target = match &pane.tabs[ti].state { Some(s) => s.target(), None => self.target_now() };
         let doc = target.as_deref().is_some_and(|t| !t.starts_with("view:"));
+        let note = target.filter(|id| crate::quick_note::STANDALONE_SUPPORTED &&
+            self.entries.iter().any(|e| &e.id == id && e.meta.folder.is_none() && e.meta.kind.is_doc() && !e.meta.local()));
         let close = |w: &mut Workspace| w.tabs.menu = None;
         let menu = Popover::new("tab-menu").menu().w(px(220.))
             .on_mouse_down_out(cx.listener(move |w, _, _, cx| { close(w); cx.notify(); }))
@@ -979,9 +1003,11 @@ impl Workspace {
                 .on_click(cx.listener(move |w, _, window, cx| { close(w); w.split_tab(tab, pane_id, Zone::Right, window, cx) })))
             .child(MenuItem::new("tab-split-down").label(tr("向下分屏", "Split Down"))
                 .on_click(cx.listener(move |w, _, window, cx| { close(w); w.split_tab(tab, pane_id, Zone::Bottom, window, cx) })))
-            .when(doc && !cfg!(target_family = "wasm"), |m| m.child(MenuItem::new("tab-window").label(tr("在新窗口中打开", "Open in New Window"))
-                .on_click(cx.listener(move |w, _, window, cx| { close(w); w.tab_to_window(tab, None, window, cx) }))));
-        Some(deferred(anchored().anchor(Anchor::TopLeft).position(pos).snap_to_window_with_margin(px(8.)).child(menu.fit(crate::design::room(pos, Anchor::TopLeft)))).with_priority(2).into_any_element())
+            .when(doc && !cfg!(any(target_family = "wasm", mobile)), |m| m.child(MenuItem::new("tab-window").label(tr("在新窗口中打开", "Open in New Window"))
+                .on_click(cx.listener(move |w, _, window, cx| { close(w); w.tab_to_window(tab, None, window, cx) }))))
+            .when_some(note, |m, id| m.child(MenuItem::new("tab-standalone").label(crate::quick_note::standalone_label())
+                .on_click(cx.listener(move |w, _, _, cx| { close(w); w.open_in_standalone_window(id.clone(), cx) }))));
+        Some(deferred(anchored().anchor(Anchor::TopLeft).position(pos).snap_to_window_with_margin(px(8.)).child(menu.fit(crate::design::window_room()))).with_priority(2).into_any_element())
     }
 
     /// 向右分屏 / 向下分屏 from a tab's menu: a copy of its page beside it (the tab itself when its
@@ -1001,8 +1027,13 @@ impl Workspace {
         let Some(target) = target else { return };
         match into {
             Some((h, pane, zone)) => {
-                let t = target.clone();
-                let _ = h.downcast::<Workspace>().map(|h| h.update(cx, move |ws, window, cx| ws.take_tab(t, pane, zone, window, cx)));
+                let Some(h) = h.downcast::<Workspace>() else { return };
+                let taken = h.update(cx, move |ws, window, cx| {
+                    if ws.standalone() { return false }
+                    ws.take_tab(target, pane, zone, window, cx);
+                    true
+                });
+                if !taken.unwrap_or(false) { return }
             }
             None if !target.starts_with("view:") => self.open_in_new_window(target.clone(), window, cx),
             None => return,
@@ -1125,6 +1156,30 @@ fn tab_face(b: Bounds<Pixels>) -> Option<Path> {
     pb.cubic_bezier_to(p(w - f, r), p(w - f - r + r * K, px(0.)), p(w - f, r - r * K));
     pb.line_to(p(w - f, h - f));
     pb.cubic_bezier_to(p(w, h), p(w - f, h - f + f * K), p(w - f * K, h));
+    pb.close();
+    pb.build().ok()
+}
+
+/// Strip `s` less the face of the tab in front in slot `b` (`tab_face`'s outline, walked backwards),
+/// which stands on the strip's foot: the tint of a strip floating over the document.
+fn strip_around(s: Bounds<Pixels>, b: Bounds<Pixels>) -> Option<Path> {
+    const K: f32 = 0.552_284_8;
+    let (x0, y0, w, h) = (b.left(), b.top(), b.size.width, b.size.height);
+    let (f, r) = (px(FLARE), px(TOP_R));
+    let p = |x: Pixels, y: Pixels| point(x0 + x, y0 + y);
+    let mut pb = PathBuilder::fill();
+    pb.move_to(s.origin);
+    pb.line_to(s.top_right());
+    pb.line_to(s.bottom_right());
+    pb.line_to(p(w, h));
+    pb.cubic_bezier_to(p(w - f, h - f), p(w - f * K, h), p(w - f, h - f + f * K));
+    pb.line_to(p(w - f, r));
+    pb.cubic_bezier_to(p(w - f - r, px(0.)), p(w - f, r - r * K), p(w - f - r + r * K, px(0.)));
+    pb.line_to(p(f + r, px(0.)));
+    pb.cubic_bezier_to(p(f, r), p(f + r - r * K, px(0.)), p(f, r - r * K));
+    pb.line_to(p(f, h - f));
+    pb.cubic_bezier_to(p(px(0.), h), p(f, h - f + f * K), p(f * K, h));
+    pb.line_to(s.bottom_left());
     pb.close();
     pb.build().ok()
 }
@@ -1372,6 +1427,7 @@ impl Workspace {
                 match z { Zone::Center => w.move_tab(d.tab, p, None, window, cx), z => w.split_pane(p, z, Some(d.tab), window, cx) }
             }))
             .children(shade);
+        let overlay_strip = strip && self.doc_floating(cx);
         div().id(("pane", p)).relative().size_full().min_w_0().min_h_0().flex().flex_col().bg(self.page_color())
             // a press anywhere in a pane behind brings it forward first, so what it presses acts on its page
             .when(!focused, |d| d.capture_any_mouse_down(cx.listener(move |w, _, window, cx| {
@@ -1379,8 +1435,9 @@ impl Workspace {
                 let t = w.tabs.panes[pi].clone_front();
                 if !w.activate_tab(t, window, cx) { cx.stop_propagation(); window.prevent_default(); }
             })))
-            .when(strip, |d| d.child(self.render_strip(p, !self.sidebar_open && tl == p, cx)))
+            .when(strip && !overlay_strip, |d| d.child(self.render_strip(p, !self.sidebar_open && tl == p, false, cx)))
             .child(body)
+            .when(overlay_strip, |d| d.child(div().absolute().top_0().left_0().right_0().child(self.render_strip(p, !self.sidebar_open && tl == p, true, cx))))
             .into_any_element()
     }
 

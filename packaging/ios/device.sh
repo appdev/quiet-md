@@ -3,7 +3,7 @@
 # development, install it and launch it (docs/design/mobile.md). Not a
 # release path: no Xcode project, release unless PROFILE=debug.
 #
-#   [QUIET_CLOUD_API=https://staging.api.quiet.md] packaging/ios/device.sh [device]   # default: api.quiet.md
+#   packaging/ios/device.sh [device]
 #
 # The device is a UDID (default: the one paired device that is not a
 # simulator). It needs Developer Mode on, and a team provisioning profile
@@ -38,25 +38,15 @@ for h in ${(f)"$(security find-identity -v -p codesigning | grep 'Apple Developm
 done
 [[ -n $ident ]] || { echo "no Apple Development identity for team $team in the keychain" >&2; exit 1 }
 
-# A development build on api.quiet.md, like the App Store's (hand testing runs on production);
-# QUIET_CLOUD_API=https://staging.api.quiet.md for the service's own smoke tests. Google sign-in uses the iOS client when Config/Base.xcconfig names
-# one; until then (development builds only) the desktop client's secret is built in from
-# QUIET_GOOGLE_DESKTOP_SECRET, else the maintainer's keychain.
-export QUIET_CLOUD_API=${QUIET_CLOUD_API:-https://api.quiet.md}
 xc() { sed -n "s/^$1 *= *//p" packaging/ios/Config/Base.xcconfig | head -1 }
-gid=$(xc GOOGLE_IOS_CLIENT_ID)
-if [[ -z $gid && -z $QUIET_GOOGLE_DESKTOP_SECRET ]]; then
-  QUIET_GOOGLE_DESKTOP_SECRET=$(security find-generic-password -s quiet-google-desktop-secret -w 2>/dev/null || true)
-  [[ -n $QUIET_GOOGLE_DESKTOP_SECRET ]] && export QUIET_GOOGLE_DESKTOP_SECRET
-fi
-[[ -n $gid ]] && unset QUIET_GOOGLE_DESKTOP_SECRET
 # Only the app: the workspace's quiet CLI embeds QuickJS, which has no iOS bindings.
 IPHONEOS_DEPLOYMENT_TARGET=17.0 nice -n 10 cargo build -p quiet_md --target aarch64-apple-ios $flag
 app=$out/Quiet.md.app
 rm -rf $app && mkdir -p $app
 cp target/aarch64-apple-ios/$profile/quiet_md $app/quiet_md
-sed -e "s/\$(MARKETING_VERSION)/$(xc MARKETING_VERSION)/" -e "s/\$(CURRENT_PROJECT_VERSION)/${BUILD:-1}/" -e "s/\$(GOOGLE_IOS_CLIENT_ID)/$gid/" packaging/ios/Info.plist > $app/Info.plist
+sed -e "s/\$(MARKETING_VERSION)/$(xc MARKETING_VERSION)/" -e "s/\$(CURRENT_PROJECT_VERSION)/${BUILD:-1}/" packaging/ios/Info.plist > $app/Info.plist
 cp packaging/ios/PrivacyInfo.xcprivacy $app/
+cp -R packaging/apple/*.lproj $app/
 packaging/ios/icons.sh $app
 # The launch screen's colour (Assets.car; the icons stay icons.sh's PNGs here).
 xcrun actool packaging/ios/Assets.xcassets --compile $app --platform iphoneos --minimum-deployment-target 17.0 --target-device iphone --target-device ipad --output-partial-info-plist $out/assets.plist >/dev/null

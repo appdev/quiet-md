@@ -192,7 +192,7 @@ impl Editor {
             },
         )
         .absolute()
-        .top_0()
+        .top(self.header_overlap)
         .right_0()
         .bottom_0()
         .w(px(HIT_W))

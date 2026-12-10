@@ -8,6 +8,12 @@ impl Global for QuickWindows {}
 
 pub fn open(cx: &mut App) { open_document(None, None, cx); }
 
+pub(crate) const STANDALONE_SUPPORTED: bool = !cfg!(any(target_family = "wasm", mobile));
+
+pub(crate) fn standalone_label() -> &'static str {
+    crate::settings::tr("在独立窗口中打开", "Open in Separate Window")
+}
+
 #[cfg(target_os = "macos")]
 #[derive(Default)]
 struct LastDocument(Option<String>);
@@ -41,6 +47,20 @@ pub fn show_document(id: String, opener: Option<Opener>, cx: &mut App) {
             }).unwrap_or(false)
         { if !crate::devtools::scripted() { cx.activate(true); } return; }
     }
+    // a file beside one already open on its own goes to that window, as 轻羽 does (`render_folder_files`)
+    for handle in cx.windows() {
+        if let Some(handle) = handle.downcast::<crate::app::Workspace>()
+            && handle.update(cx, |w, window, cx| {
+                let dir = |id: &str| w.store.local_path(id).and_then(|p| p.parent().map(|d| d.to_path_buf()));
+                if !w.alone || w.current.as_deref().and_then(dir).is_none_or(|here| dir(&id) != Some(here)) { return false; }
+                w.entries.set(w.store.list());
+                w.sort();
+                w.open(&id, window, cx);
+                if !crate::devtools::scripted() { window.activate_window(); }
+                true
+            }).unwrap_or(false)
+        { if !crate::devtools::scripted() { cx.activate(true); } return; }
+    }
     open_document(Some(id), opener, cx);
 }
 
@@ -59,9 +79,13 @@ pub enum Frame {
     /// A document in a window of its own: sized after the main window it was opened from, else
     /// as one was last (`document_window_size`, #572).
     Document,
+    /// A resizable window that shows the note without the library and tabs.
+    Standalone,
 }
 
 impl crate::app::Workspace {
+    pub(crate) fn standalone(&self) -> bool { self.frame == Frame::Standalone }
+
     /// What a window this one opens takes from it; only a main window passes anything on.
     pub(crate) fn opener(&self, window: &Window) -> Option<Opener> {
         if self.frame != Frame::Main { return None }
@@ -77,6 +101,21 @@ impl crate::app::Workspace {
         self.row_menu = None;
         let opener = self.opener(window);
         cx.defer(move |cx| open_document(Some(id), opener, cx));
+        cx.notify();
+    }
+
+    pub(crate) fn open_in_standalone_window(&mut self, id: String, cx: &mut Context<Self>) {
+        self.row_menu = None;
+        cx.defer(move |cx| {
+            for handle in cx.windows().into_iter().filter_map(|h| h.downcast::<crate::app::Workspace>()) {
+                if handle.update(cx, |w, window, _| {
+                    if !w.standalone() || ![&w.current, &w.opening, &w.downloading].into_iter().flatten().any(|open| w.store.same_file(open, &id)) { return false; }
+                    if !crate::devtools::scripted() { window.activate_window(); }
+                    true
+                }).unwrap_or(false) { return; }
+            }
+            open_window(Some(id), None, Frame::Standalone, cx);
+        });
         cx.notify();
     }
 }
@@ -103,9 +142,16 @@ pub fn document_window_size(cx: &App) -> gpui::Size<Pixels> {
 
 /// `document` in a window of its own (`None`: a new quick note).
 pub fn open_document(document: Option<String>, opener: Option<Opener>, cx: &mut App) {
+    let frame = if document.is_some() { Frame::Document } else { Frame::Quick };
+    open_window(document, opener, frame, cx);
+}
+
+fn open_window(document: Option<String>, opener: Option<Opener>, frame: Frame, cx: &mut App) {
     let stored = cx.try_global::<crate::shared_store::SharedStore>().and_then(|s| s.settings().quick_note_size).and_then(sane);
     let main = cx.try_global::<Sizes>().and_then(|s| s.main).and_then(sane).unwrap_or_else(|| { let s = main_window_size(cx); [f32::from(s.width), f32::from(s.height)] });
-    let remembered = new_window_size(document.is_some(), opener, main, cx.try_global::<Sizes>().and_then(|s| s.quick).or(stored));
+    let remembered = if frame == Frame::Standalone { [720., 620.] } else {
+        new_window_size(document.is_some(), opener, main, cx.try_global::<Sizes>().and_then(|s| s.quick).or(stored))
+    };
     let mut previous = None;
     let handles = cx.try_global::<QuickWindows>().map(|w| w.0.clone()).unwrap_or_default();
     let mut alive = Vec::new();
@@ -141,7 +187,7 @@ pub fn open_document(document: Option<String>, opener: Option<Opener>, cx: &mut 
         app_id: Some(crate::APP_ID.into()),
         window_decorations: if cfg!(target_os = "linux") { Some(WindowDecorations::Client) } else { None },
         titlebar: Some(TitlebarOptions {
-            title: Some(crate::settings::text("Quiet · 快速笔记").into()),
+            title: Some(if frame == Frame::Standalone { crate::settings::tr("轻羽", "QingYu") } else { crate::settings::text("轻羽 · 快速笔记") }.into()),
             appears_transparent: cfg!(any(target_os = "macos", target_os = "windows")),
             traffic_light_position: Some(crate::focus::lights_at()),
         }),
@@ -149,10 +195,10 @@ pub fn open_document(document: Option<String>, opener: Option<Opener>, cx: &mut 
         app_owns_titlebar_drag: true,
         focus: !crate::devtools::scripted(),
         ..Default::default()
-    }, cx), |window, cx| { crate::devtools::opened(window, cx); cx.new(|cx| crate::app::Workspace::new_document_window(document, opener, window, cx)) });
+    }, cx), |window, cx| { crate::devtools::opened(window, cx); cx.new(|cx| crate::app::Workspace::build_window(frame, document, opener, window, cx)) });
     match result {
         Ok(handle) => { cx.global_mut::<QuickWindows>().0.push(handle); if !crate::devtools::scripted() { cx.activate(true); } },
-        Err(e) => eprintln!("无法打开快速笔记：{e}"),
+        Err(e) => eprintln!("无法打开笔记窗口：{e}"),
     }
 }
 
@@ -257,6 +303,7 @@ fn remembered(mut sizes: Sizes, frame: Frame, bounds: gpui::Bounds<Pixels>, disp
         Frame::Quick => sizes.quick = Some(s),
         Frame::Main => { sizes.main = Some(s); sizes.main_pos = Some(([f32::from(bounds.origin.x), f32::from(bounds.origin.y)], display)); }
         Frame::Document => sizes.document = Some(s),
+        Frame::Standalone => {}
     }
     sizes
 }
