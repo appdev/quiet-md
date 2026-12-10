@@ -76,9 +76,9 @@ impl Appearance for WebStyle<'_> {
     }
 }
 
-fn palette(st: &dyn Appearance, dark: bool, out: &mut String) {
+fn palette(st: &dyn Appearance, scope: &str, dark: bool, out: &mut String) {
     let mut rules = String::new();
-    out.push_str(".qd{");
+    let _ = write!(out, "{scope}{{");
     for (kind, class, property) in [
         ("color", "c", "color"), ("highlight", "hl", "background"),
         ("background", "bg", "background"), ("callout", "co", "background"), ("border", "cb", "border-color"),
@@ -118,14 +118,21 @@ pub fn reader(doc: &Document, theme: Option<&ShareTheme>, link: &Link<'_>, now_m
     let light = WebStyle { style, settings: theme.filter(|_| parsed.is_some()), dark: false };
     let dark = WebStyle { dark: true, ..light };
     let mut css_text = String::new();
-    page_colors(&light, &mut css_text);
-    css_text.push_str(&scoped(&sheet(&light, &base)));
-    palette(&light, false, &mut css_text);
+    page_colors(&light, ":root", &mut css_text);
+    css_text.push_str(&scoped(&sheet(&light, &base), ".qd"));
+    palette(&light, ".qd", false, &mut css_text);
+    let dark_sheet = sheet(&dark, &base);
+    let dark_rules = |root: &str, css_text: &mut String| {
+        let scope = format!("{root} .qd");
+        page_colors(&dark, root, css_text);
+        css_text.push_str(&scoped(&dark_sheet, &scope));
+        palette(&dark, &scope, true, css_text);
+        let _ = write!(css_text, "{scope} :is(.cap,.hn,.lang,.raw){{color:var(--muted,#9c9fa0)}}{scope} .raw{{background:var(--code,#222324)}}");
+    };
     css_text.push_str("@media (prefers-color-scheme: dark){");
-    page_colors(&dark, &mut css_text);
-    css_text.push_str(&scoped(&sheet(&dark, &base)));
-    palette(&dark, true, &mut css_text);
-    css_text.push_str(".qd :is(.cap,.hn,.lang,.raw){color:var(--muted,#9c9fa0)}.qd .raw{background:var(--code,#222324)}}");
+    dark_rules(":root:not([data-theme=\"light\"])", &mut css_text);
+    css_text.push('}');
+    dark_rules(":root[data-theme=\"dark\"]", &mut css_text);
     let html = body(doc, &Options {
         sub_pages: &[], style: &light, base: &base, print_assets: None, link,
         labels: Labels { image: "图片", image_unavailable: "图片不可用", countdown: ["天", "时", "分", "秒"] },
@@ -134,10 +141,10 @@ pub fn reader(doc: &Document, theme: Option<&ShareTheme>, link: &Link<'_>, now_m
     (css_text, html)
 }
 
-fn page_colors(st: &dyn Appearance, out: &mut String) {
+fn page_colors(st: &dyn Appearance, root: &str, out: &mut String) {
     let paper = st.color("page.bg").map(css).unwrap_or_else(|| "Canvas".into());
     let ink = st.color("page.color").map(css).unwrap_or_else(|| "CanvasText".into());
-    let _ = write!(out, ":root{{--paper:{paper};--ink:{ink}}}");
+    let _ = write!(out, "{root}{{--paper:{paper};--ink:{ink}}}");
 }
 
 #[cfg(test)]
@@ -157,6 +164,17 @@ mod tests {
         };
         let (stylesheet, html) = reader(&doc, Some(&theme), &|_, _| None, 0);
         let (light, dark) = stylesheet.split_once("@media (prefers-color-scheme: dark){").unwrap();
+        let system_root = ":root:not([data-theme=\"light\"])";
+        let forced_root = ":root[data-theme=\"dark\"]";
+        let (system, forced) = dark.split_once(&format!("{forced_root}{{")).unwrap();
+        assert_eq!(system.strip_suffix('}').unwrap().replace(system_root, forced_root), format!("{forced_root}{{{forced}"));
+        for root in [system_root, forced_root] {
+            assert!(dark.contains(&format!("{root} .qd td,{root} .qd th{{")));
+            assert!(dark.match_indices(&format!("{root} .qd{{")).any(|(start, sel)| {
+                dark[start + sel.len()..].split('}').next().is_some_and(|body| body.contains("--c-red:"))
+            }));
+        }
+        assert!(!stylesheet.contains("&{"));
         let value = |dark_scheme, name| {
             let sheet = if dark_scheme { dark } else { light };
             sheet.split_once(&format!("--{name}:")).unwrap().1.split([';', '}']).next().unwrap()

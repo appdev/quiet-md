@@ -150,12 +150,12 @@ pub fn body(doc: &Document, opts: &Options<'_>) -> String {
 }
 
 /// `sheet`'s rules inside `.qd`, what it gives the page (`body`) on `.qd` itself.
-fn scoped(sheet: &str) -> String {
+fn scoped(sheet: &str, scope: &str) -> String {
     let mut out = String::with_capacity(sheet.len() * 5 / 4);
     for rule in sheet.split_inclusive('}') {
         let Some((sel, body)) = rule.split_once('{') else { continue };
         let sel: Vec<String> = sel.split(',').map(str::trim).filter(|s| *s != "html")
-            .map(|s| match s { "body" => ".qd".into(), "*" => ".qd *".into(), s => format!(".qd {s}") }).collect();
+            .map(|s| if s == "body" { scope.into() } else { format!("{scope} {s}") }).collect();
         if sel.is_empty() { continue }
         let _ = write!(out, "{}{{{}", sel.join(","), body.split_whitespace().collect::<Vec<_>>().join(" "));
     }
